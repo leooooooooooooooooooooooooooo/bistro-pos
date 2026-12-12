@@ -1,0 +1,353 @@
+/* 設定：店家與帳務、區域與桌位、備份還原、開始正式營業 */
+(function () {
+  'use strict';
+  const POS = window.POS;
+  const U = POS.util;
+  const { esc } = U;
+  const uniqueLines = (text) =>
+    Array.from(new Set(String(text).split(/\r?\n/).map((x) => x.trim()).filter(Boolean))).slice(0, 12);
+
+  function render(root) {
+    const st = () => POS.store.state;
+    const toast = POS.ui.toast;
+
+    function draw() {
+      const s = st();
+      const set = s.settings;
+      const areas = U.sortBy(s.areas, 'sort');
+      const tables = U.sortBy(s.tables, 'sort');
+      const kb = Math.round(POS.store.usageBytes() / 1024);
+      const days = POS.store.listDays();
+
+      root.innerHTML =
+        '<div class="page-head"><h1>設定</h1></div><div class="settings-grid">' +
+        // 店家與帳務
+        '<section class="panel pad"><h2>店家與帳務</h2><form class="form-grid" data-form="settings" novalidate>' +
+        '<label class="field"><span>店名（會印在帳單和收據上）</span><input class="input" name="storeName" maxlength="30" value="' + esc(set.storeName) + '"></label>' +
+        '<label class="field"><span>服務費（%）</span><input class="input" name="serviceChargeRate" type="number" min="0" max="30" step="1" inputmode="numeric" value="' + set.serviceChargeRate + '"></label>' +
+        '<label class="field"><span>營業日換日時間</span><select class="input" name="dayCutoffHour">' +
+        [0, 1, 2, 3, 4, 5, 6, 7, 8]
+          .map((h) => '<option value="' + h + '"' + (h === set.dayCutoffHour ? ' selected' : '') + '>凌晨 ' + h + ' 點（之前結帳算前一天）</option>')
+          .join('') +
+        '</select></label>' +
+        '<label class="field"><span>用餐時間提醒（分鐘，0 = 不提醒）</span><input class="input" name="diningLimitMinutes" type="number" min="0" max="600" step="10" inputmode="numeric" value="' + set.diningLimitMinutes + '"></label>' +
+        '<label class="check full"><input type="checkbox" name="serviceChargeDefault"' + (set.serviceChargeDefault ? ' checked' : '') + '> 結帳時預設加收服務費（結帳時仍可個別取消）</label>' +
+        '<label class="field full"><span>付款方式（一行一個；名稱有「現金」的才能找零）</span><textarea class="input" name="paymentMethods" rows="4">' + esc(set.paymentMethods.join('\n')) + '</textarea></label>' +
+        '<label class="field full"><span>常用備註（一行一個，點單時可以一鍵加入）</span><textarea class="input" name="quickNotes" rows="4">' + esc(set.quickNotes.join('\n')) + '</textarea></label>' +
+        '<div class="full"><button type="submit" class="btn btn-primary">儲存設定</button></div>' +
+        '</form></section>' +
+        // 區域與桌位
+        '<section class="panel pad"><h2>區域與桌位</h2>' +
+        '<div class="area-chips"><span class="muted small">區域：</span>' +
+        areas
+          .map(
+            (a) =>
+              '<span class="area-chip">' + esc(a.name) +
+              '<button type="button" class="icon-btn" data-action="area-rename" data-id="' + esc(a.id) + '" aria-label="區域改名">✎</button>' +
+              '<button type="button" class="icon-btn danger" data-action="area-del" data-id="' + esc(a.id) + '" aria-label="刪除區域">✕</button></span>'
+          )
+          .join('') +
+        '<button type="button" class="btn btn-sm" data-action="area-add">＋ 新增區域</button></div>' +
+        (tables.length
+          ? '<div class="table-wrap"><table class="table"><thead><tr><th>桌名</th><th>區域</th><th>座位數</th><th>狀態</th><th></th></tr></thead><tbody>' +
+            tables
+              .map(
+                (t, i) =>
+                  '<tr><td><input class="input input-sm" data-field="name" data-id="' + esc(t.id) + '" maxlength="12" value="' + esc(t.name) + '" aria-label="桌名"></td>' +
+                  '<td><select class="input input-sm" data-field="areaId" data-id="' + esc(t.id) + '" aria-label="區域">' +
+                  areas.map((a) => '<option value="' + esc(a.id) + '"' + (a.id === t.areaId ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') +
+                  (areas.some((a) => a.id === t.areaId) ? '' : '<option value="" selected>未分區</option>') +
+                  '</select></td>' +
+                  '<td><input class="input input-sm" style="width:90px" type="number" min="1" max="50" inputmode="numeric" data-field="seats" data-id="' + esc(t.id) + '" value="' + t.seats + '" aria-label="座位數"></td>' +
+                  '<td>' + (s.openOrders[t.id] ? '<span class="tag tag-pending">用餐中</span>' : '<span class="muted small">空桌</span>') + '</td>' +
+                  '<td class="row-tools">' +
+                  '<button type="button" class="icon-btn" data-action="tb-up" data-id="' + esc(t.id) + '"' + (i === 0 ? ' disabled' : '') + ' aria-label="往前移">↑</button>' +
+                  '<button type="button" class="icon-btn" data-action="tb-down" data-id="' + esc(t.id) + '"' + (i === tables.length - 1 ? ' disabled' : '') + ' aria-label="往後移">↓</button>' +
+                  '<button type="button" class="icon-btn danger" data-action="tb-del" data-id="' + esc(t.id) + '" aria-label="刪除桌位">✕</button></td></tr>'
+              )
+              .join('') +
+            '</tbody></table></div>'
+          : '<p class="empty">還沒有桌位</p>') +
+        '<div style="margin-top:12px"><button type="button" class="btn btn-sm" data-action="tb-add">＋ 新增桌位</button>' +
+        ' <span class="muted small">桌名、區域、座位數改完會自動儲存</span></div></section>' +
+        // 資料與備份
+        '<section class="panel pad"><h2>資料與備份</h2>' +
+        '<p class="muted">所有資料只存在<b>這台電腦的這個瀏覽器</b>裡。清除瀏覽器資料、重灌或換電腦之前，一定要先下載備份。' +
+        '目前用了約 ' + U.num(kb) + ' KB（瀏覽器上限大約 5,000 KB），有 ' + days.length + ' 天的結帳紀錄。</p>' +
+        '<div class="btn-wrap"><button type="button" class="btn btn-primary" data-action="backup">下載備份檔</button>' +
+        '<label class="btn file-btn">從備份檔還原<input type="file" accept=".json,application/json" data-action="restore"></label></div>' +
+        '<div class="danger-zone">' +
+        '<div><b>開始正式營業</b><p class="muted small">清掉所有訂單、出單和報表紀錄（包含示範資料），保留菜單、桌位和設定。</p>' +
+        '<button type="button" class="btn btn-warn" data-action="fresh">開始正式營業</button></div>' +
+        '<div><b>重設成示範資料</b><p class="muted small">全部資料（包含菜單和桌位）恢復成示範內容，適合拿來展示給客戶看。</p>' +
+        '<button type="button" class="btn btn-danger" data-action="demo">重設成示範資料</button></div>' +
+        '</div></section></div>';
+    }
+
+    function saveSettings(form) {
+      const f = (n) => form.elements[n];
+      const storeName = f('storeName').value.trim();
+      const rate = Number(f('serviceChargeRate').value);
+      const limit = Number(f('diningLimitMinutes').value);
+      const methods = uniqueLines(f('paymentMethods').value);
+      const notes = uniqueLines(f('quickNotes').value);
+      if (!storeName) return toast('請輸入店名', 'error');
+      if (!Number.isInteger(rate) || rate < 0 || rate > 30) return toast('服務費請輸入 0～30 的整數', 'error');
+      if (!Number.isInteger(limit) || limit < 0 || limit > 600) return toast('用餐時間提醒請輸入 0～600 分鐘', 'error');
+      if (!methods.length) return toast('至少要有一種付款方式', 'error');
+      POS.store.commit((s) =>
+        Object.assign(s.settings, {
+          storeName,
+          serviceChargeRate: rate,
+          serviceChargeDefault: f('serviceChargeDefault').checked,
+          dayCutoffHour: Number(f('dayCutoffHour').value),
+          diningLimitMinutes: limit,
+          paymentMethods: methods,
+          quickNotes: notes,
+        })
+      );
+      toast('設定已儲存', 'ok');
+      draw();
+      return undefined;
+    }
+
+    function updateTable(el) {
+      const id = el.dataset.id;
+      const field = el.dataset.field;
+      const s = st();
+      const t = s.tables.find((x) => x.id === id);
+      if (!t) return;
+      if (field === 'name') {
+        const name = el.value.trim();
+        if (!name) {
+          el.value = t.name;
+          return toast('桌名不能空白', 'error');
+        }
+        if (s.tables.some((x) => x.id !== id && x.name === name)) {
+          el.value = t.name;
+          return toast('已經有叫「' + name + '」的桌位', 'error');
+        }
+        POS.store.commit((s2) => {
+          const tt = s2.tables.find((x) => x.id === id);
+          if (tt) tt.name = name;
+          const o = s2.openOrders[id];
+          if (o) {
+            o.tableName = name;
+            s2.tickets.forEach((k) => {
+              if (k.orderId === o.id) k.tableName = name;
+            });
+          }
+        });
+      } else if (field === 'seats') {
+        const n = U.toInt(el.value, 0);
+        if (n < 1 || n > 50) {
+          el.value = t.seats;
+          return toast('座位數請輸入 1～50', 'error');
+        }
+        POS.store.commit((s2) => {
+          s2.tables.find((x) => x.id === id).seats = n;
+        });
+      } else if (field === 'areaId') {
+        POS.store.commit((s2) => {
+          s2.tables.find((x) => x.id === id).areaId = el.value;
+        });
+      }
+      toast('已儲存', 'ok');
+      return undefined;
+    }
+
+    async function addArea() {
+      const name = await POS.ui.prompt({
+        title: '新增區域', placeholder: '例如：二樓', maxlength: 12,
+        validate: (v) => (v ? '' : '請輸入區域名稱'),
+      });
+      if (name == null) return;
+      POS.store.commit((s) => {
+        s.areas.push({ id: U.uid('ar'), name, sort: s.areas.reduce((m, a) => Math.max(m, a.sort || 0), -1) + 1 });
+      });
+      draw();
+    }
+
+    async function renameArea(id) {
+      const a = st().areas.find((x) => x.id === id);
+      if (!a) return;
+      const name = await POS.ui.prompt({
+        title: '區域改名', value: a.name, maxlength: 12,
+        validate: (v) => (v ? '' : '請輸入區域名稱'),
+      });
+      if (name == null) return;
+      POS.store.commit((s) => {
+        const t = s.areas.find((x) => x.id === id);
+        if (t) t.name = name;
+      });
+      draw();
+    }
+
+    async function deleteArea(id) {
+      const s = st();
+      const a = s.areas.find((x) => x.id === id);
+      if (!a) return;
+      const n = s.tables.filter((t) => t.areaId === id).length;
+      if (n) return toast('「' + a.name + '」還有 ' + n + ' 張桌子，請先刪除或改到其他區域', 'error');
+      if (!(await POS.ui.confirm('刪除區域「' + a.name + '」？', { danger: true, okLabel: '刪除' }))) return undefined;
+      POS.store.commit((s2) => {
+        s2.areas = s2.areas.filter((x) => x.id !== id);
+      });
+      draw();
+      return undefined;
+    }
+
+    async function addTable() {
+      const s = st();
+      const areas = U.sortBy(s.areas, 'sort');
+      if (!areas.length) return toast('請先新增一個區域', 'error');
+      let n = s.tables.length + 1;
+      while (s.tables.some((t) => t.name === 'T' + n)) n++;
+      const name = await POS.ui.prompt({
+        title: '新增桌位',
+        message: '桌名（例如 A8、包廂 2）。新增後可以在列表裡改區域和座位數。',
+        value: 'T' + n,
+        maxlength: 12,
+        validate: (v) => (!v ? '請輸入桌名' : st().tables.some((t) => t.name === v) ? '已經有這個桌名' : ''),
+      });
+      if (name == null) return undefined;
+      POS.store.commit((s2) => {
+        s2.tables.push({
+          id: U.uid('tb'), areaId: areas[0].id, name, seats: 4,
+          sort: s2.tables.reduce((m, t) => Math.max(m, t.sort || 0), -1) + 1,
+        });
+      });
+      draw();
+      return undefined;
+    }
+
+    async function deleteTable(id) {
+      const s = st();
+      const t = s.tables.find((x) => x.id === id);
+      if (!t) return undefined;
+      if (s.openOrders[id]) return toast(t.name + ' 正在用餐，結帳後才能刪除', 'error');
+      if (!(await POS.ui.confirm('刪除桌位「' + t.name + '」？', { danger: true, okLabel: '刪除' }))) return undefined;
+      POS.store.commit((s2) => {
+        s2.tables = s2.tables.filter((x) => x.id !== id);
+      });
+      draw();
+      return undefined;
+    }
+
+    function moveTable(id, dir) {
+      POS.store.commit((s) => {
+        const list = U.sortBy(s.tables, 'sort');
+        const i = list.findIndex((x) => x.id === id);
+        const j = i + dir;
+        if (i < 0 || j < 0 || j >= list.length) return;
+        const tmp = list[i];
+        list[i] = list[j];
+        list[j] = tmp;
+        list.forEach((x, k) => {
+          x.sort = k;
+        });
+      });
+      draw();
+    }
+
+    function backup() {
+      const d = new Date();
+      const stamp = U.fmtDate(d) + '-' + U.pad2(d.getHours()) + U.pad2(d.getMinutes());
+      U.download('餐酒館POS備份-' + stamp + '.json', JSON.stringify(POS.store.exportAll()), 'application/json');
+      toast('已下載備份檔，請存到隨身碟或雲端硬碟', 'ok');
+    }
+
+    function restore(input) {
+      const file = input.files && input.files[0];
+      input.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        let data;
+        try {
+          data = JSON.parse(String(reader.result));
+        } catch (e) {
+          toast('檔案格式不對，無法讀取', 'error');
+          return;
+        }
+        const ok = await POS.ui.confirm(
+          '用「' + file.name + '」還原？\n目前這台電腦上的所有資料會被備份檔的內容取代。',
+          { danger: true, okLabel: '確定還原' }
+        );
+        if (!ok) return;
+        try {
+          POS.store.importAll(data);
+        } catch (err) {
+          toast(err.message, 'error');
+          return;
+        }
+        toast('還原完成', 'ok');
+        location.hash = '#/tables';
+      };
+      reader.readAsText(file);
+    }
+
+    async function startFresh() {
+      const days = POS.store.listDays().length;
+      const pick = await POS.ui.choose({
+        title: '開始正式營業',
+        message:
+          '會刪除所有訂單、出單和 ' + days + ' 天的報表紀錄（包含示範資料），而且無法復原。\n菜單、桌位和設定會保留。\n建議先下載一份備份。',
+        options: [
+          { label: '返回', value: null, kind: 'ghost' },
+          { label: '先下載備份', value: 'backup', kind: '' },
+          { label: '清除並開始營業', value: 'go', kind: 'danger' },
+        ],
+      });
+      if (pick === 'backup') backup();
+      if (pick !== 'go') return;
+      POS.store.startFresh();
+      toast('已清除，可以開始營業了', 'ok');
+      location.hash = '#/tables';
+    }
+
+    async function resetDemo() {
+      const ok = await POS.ui.confirm('所有資料（菜單、桌位、訂單、報表、設定）都會變回示範內容，無法復原。確定嗎？', {
+        danger: true,
+        okLabel: '重設',
+      });
+      if (!ok) return;
+      POS.store.resetDemo();
+      toast('已重設成示範資料', 'ok');
+      location.hash = '#/tables';
+    }
+
+    root.addEventListener('submit', (e) => {
+      e.preventDefault();
+      saveSettings(e.target);
+    });
+    root.addEventListener('change', (e) => {
+      const el = e.target;
+      if (el.dataset.field) updateTable(el);
+      else if (el.dataset.action === 'restore') restore(el);
+    });
+    root.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-action]');
+      if (!b || !root.contains(b)) return;
+      const id = b.dataset.id;
+      switch (b.dataset.action) {
+        case 'area-add': addArea(); break;
+        case 'area-rename': renameArea(id); break;
+        case 'area-del': deleteArea(id); break;
+        case 'tb-add': addTable(); break;
+        case 'tb-del': deleteTable(id); break;
+        case 'tb-up': moveTable(id, -1); break;
+        case 'tb-down': moveTable(id, 1); break;
+        case 'backup': backup(); break;
+        case 'fresh': startFresh(); break;
+        case 'demo': resetDemo(); break;
+        default: break;
+      }
+    });
+
+    draw();
+    return null;
+  }
+
+  POS.views.settings = { render };
+})();
