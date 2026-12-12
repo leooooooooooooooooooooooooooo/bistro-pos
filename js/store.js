@@ -1,13 +1,11 @@
-/* 資料儲存：全部存在這台電腦的瀏覽器（localStorage）。
-   - 目前狀態（菜單、桌位、進行中的訂單、出單）存在 bistroPos.v1.state
-   - 結帳完成的訂單依「營業日」分開存，報表只讀需要的那一天 */
+/* 資料儲存：
+   - 目前狀態（菜單、桌位、設定、進行中的訂單、出單）存在 localStorage 的 bistroPos.v1.state，資料量小、讀寫最快
+   - 結帳完成的訂單交給 POS.history（IndexedDB，容量大），依「營業日」查詢 */
 (function () {
   'use strict';
   const POS = window.POS;
   const PREFIX = 'bistroPos.v1.';
   const STATE_KEY = PREFIX + 'state';
-  const DAYS_KEY = PREFIX + 'orderDays';
-  const DAY_PREFIX = PREFIX + 'orders.';
   const SCHEMA = 1;
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -29,7 +27,7 @@
       return true;
     } catch (e) {
       console.error('儲存資料失敗', key, e);
-      if (POS.ui) POS.ui.toast('儲存失敗：瀏覽器空間可能滿了，請到「設定」下載備份後清理舊資料', 'error');
+      if (POS.ui) POS.ui.toast('儲存失敗：瀏覽器空間可能滿了，請到「設定」下載備份', 'error');
       return false;
     }
   }
@@ -59,23 +57,30 @@
     st.serviceChargeRate = Number(st.serviceChargeRate) || 0;
     st.dayCutoffHour = Number(st.dayCutoffHour) || 0;
     st.diningLimitMinutes = Number(st.diningLimitMinutes) || 0;
+    st.lastBackupAt = Number(st.lastBackupAt) || 0;
     return s;
   }
 
-  function load() {
+  /** 啟動：讀取狀態；第一次使用時放入初始資料（需先呼叫 POS.history.open） */
+  async function load() {
     const saved = readJSON(STATE_KEY, null);
     if (saved && saved.schema) state = normalize(saved);
-    else installDemo();
+    else await installDemo();
     pruneTickets();
     return state;
   }
 
-  function installDemo() {
-    clearAll();
+  async function installDemo() {
+    clearStateKeys();
+    await POS.history.clearAll();
     const demo = POS.seed.build(Date.now());
     state = normalize(demo.state);
     save();
-    Object.keys(demo.history).forEach((d) => writeDay(d, demo.history[d]));
+    const orders = [];
+    Object.keys(demo.history).forEach((d) => {
+      demo.history[d].forEach((o) => orders.push(Object.assign({}, o, { businessDate: o.businessDate || d })));
+    });
+    await POS.history.putMany(orders);
   }
 
   function save() {
@@ -103,9 +108,9 @@
     });
   }
 
-  // 同一台電腦開兩個視窗（例如一個點單、一個當出單螢幕）時，互相同步
+  // 同一台裝置開兩個視窗（例如一個點單、一個當出單螢幕）時，互相同步
   window.addEventListener('storage', (e) => {
-    if (e.key !== null && e.key.indexOf(PREFIX) !== 0) return;
+    if (e.key !== null && e.key !== STATE_KEY) return;
     const saved = readJSON(STATE_KEY, null);
     if (saved && saved.schema) state = normalize(saved);
     emit('remote');
@@ -121,34 +126,10 @@
     if (state.tickets.length !== before) save();
   }
 
-  /* ---------- 結帳紀錄（依營業日） ---------- */
-  function listDays() {
-    return readJSON(DAYS_KEY, []).filter((d) => DATE_RE.test(d)).sort();
-  }
-  function readDay(date) {
-    return readJSON(DAY_PREFIX + date, []);
-  }
-  function writeDay(date, orders) {
-    if (!DATE_RE.test(date)) return false;
-    if (!writeJSON(DAY_PREFIX + date, orders)) return false;
-    const days = readJSON(DAYS_KEY, []);
-    if (days.indexOf(date) < 0) {
-      days.push(date);
-      days.sort();
-      writeJSON(DAYS_KEY, days);
-    }
-    return true;
-  }
-  function appendOrder(order) {
-    const list = readDay(order.businessDate);
-    list.push(order);
-    return writeDay(order.businessDate, list);
-  }
-
-  /** 結帳：先寫入當日紀錄，再清桌（萬一中途當機，寧可重複也不會遺失） */
-  function finalizeOrder(tableId, data) {
+  /** 結帳：先寫入結帳紀錄，再清桌（萬一中途當機，寧可重複也不會遺失） */
+  async function finalizeOrder(tableId, data) {
     const closed = POS.orders.buildClosedOrder(state, tableId, data, Date.now());
-    if (!appendOrder(closed)) throw new Error('結帳紀錄儲存失敗，請先到「設定」下載備份');
+    await POS.history.put(closed);
     commit((s) => {
       delete s.openOrders[tableId];
     });
@@ -156,7 +137,7 @@
   }
 
   /** 取消開桌；如果有作廢過的品項，留下一筆「取消」紀錄方便日後查帳 */
-  function cancelOrder(tableId) {
+  async function cancelOrder(tableId) {
     const o = state.openOrders[tableId];
     if (!o) return;
     if (o.lines.some((l) => l.status === 'void')) {
@@ -169,7 +150,7 @@
       rec.totals = { subtotal: 0, discountAmount: 0, serviceAmount: 0, total: 0 };
       rec.payments = [];
       rec.change = 0;
-      appendOrder(rec);
+      await POS.history.put(rec);
     }
     commit((s) => {
       delete s.openOrders[tableId];
@@ -177,66 +158,71 @@
   }
 
   /** 作廢已結帳的單（例如結錯帳），金額不再列入報表 */
-  function voidClosedOrder(date, orderId, reason) {
-    const list = readDay(date);
+  async function voidClosedOrder(date, orderId, reason) {
+    const list = await POS.history.getDay(date);
     const o = list.find((x) => x.id === orderId);
     if (!o || o.status !== 'paid') return false;
     o.status = 'void';
     o.voidAt = Date.now();
     o.voidReason = reason || '';
-    const ok = writeDay(date, list);
+    await POS.history.put(o);
     emit('local');
-    return ok;
+    return true;
   }
 
   /* ---------- 備份、還原、重設 ---------- */
-  function clearAll() {
+  function clearStateKeys() {
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.indexOf(PREFIX) === 0) keys.push(k);
+      if (k && k.indexOf(PREFIX) === 0 && k.indexOf(PREFIX + 'orders') !== 0 && k !== PREFIX + 'orderDays') keys.push(k);
     }
     keys.forEach((k) => localStorage.removeItem(k));
   }
 
-  function exportAll() {
-    const days = {};
-    listDays().forEach((d) => {
-      days[d] = readDay(d);
-    });
-    return { app: 'bistro-pos', schema: SCHEMA, exportedAt: new Date().toISOString(), state, days };
+  async function exportAll() {
+    return { app: 'bistro-pos', schema: SCHEMA, exportedAt: new Date().toISOString(), state, days: await POS.history.exportDays() };
   }
 
-  function importAll(data) {
+  async function importAll(data) {
     if (!data || data.app !== 'bistro-pos' || !data.state || typeof data.state !== 'object') {
       throw new Error('這不是餐酒館 POS 的備份檔');
     }
-    clearAll();
+    const orders = [];
+    Object.keys(data.days || {}).forEach((d) => {
+      if (!DATE_RE.test(d) || !Array.isArray(data.days[d])) return;
+      data.days[d].forEach((o) => {
+        if (o && o.id) orders.push(Object.assign({}, o, { businessDate: o.businessDate || d }));
+      });
+    });
+    clearStateKeys();
+    await POS.history.clearAll();
     state = normalize(data.state);
     save();
-    Object.keys(data.days || {}).forEach((d) => {
-      if (DATE_RE.test(d) && Array.isArray(data.days[d])) writeDay(d, data.days[d]);
-    });
+    await POS.history.putMany(orders);
+    await POS.history.reloadToday();
     emit('local');
   }
 
   /** 開始正式營業：清掉所有訂單、出單、報表紀錄，保留菜單、桌位與設定 */
-  function startFresh() {
-    listDays().forEach((d) => localStorage.removeItem(DAY_PREFIX + d));
-    localStorage.removeItem(DAYS_KEY);
+  async function startFresh() {
+    await POS.history.clearAll();
     state.openOrders = {};
     state.tickets = [];
     state.counters = {};
     state.settings.demo = false;
     save();
+    await POS.history.reloadToday();
     emit('local');
   }
 
-  function resetDemo() {
-    installDemo();
+  async function resetDemo() {
+    await installDemo();
+    await POS.history.reloadToday();
     emit('local');
   }
 
+  /** localStorage 用了多少（位元組，只算目前狀態） */
   function usageBytes() {
     let n = 0;
     for (let i = 0; i < localStorage.length; i++) {
@@ -247,7 +233,7 @@
   }
 
   const api = {
-    load, save, commit, subscribe, listDays, readDay, finalizeOrder, cancelOrder, voidClosedOrder,
+    load, save, commit, subscribe, finalizeOrder, cancelOrder, voidClosedOrder,
     exportAll, importAll, startFresh, resetDemo, usageBytes,
   };
   Object.defineProperty(api, 'state', { get: () => state });

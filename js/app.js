@@ -164,7 +164,7 @@
       d.getMonth() + 1 + '/' + d.getDate() + '（' + '日一二三四五六'.charAt(d.getDay()) + '）' + U.fmtTime(d.getTime());
   }
 
-  function boot() {
+  async function boot() {
     try {
       localStorage.setItem('bistroPos.probe', '1');
       localStorage.removeItem('bistroPos.probe');
@@ -173,13 +173,21 @@
         '<p class="empty big">這個瀏覽器不能儲存資料（可能是無痕模式，或封鎖了網站資料）。請用一般視窗的 Chrome 或 Edge 開啟。</p>';
       return;
     }
-    POS.store.load();
+    viewEl.innerHTML = '<p class="empty big">載入中…</p>';
+    await POS.history.open();
+    await POS.store.load();
+    await POS.history.reloadToday();
     POS.store.subscribe((source) => {
       updateChrome();
       if (source !== 'remote') return;
-      // 另一個視窗改了資料：有對話框開著就等關掉再更新，避免打斷操作
-      if (POS.ui.isModalOpen()) pendingRemote = true;
-      else refreshCurrent();
+      // 另一個視窗改了資料：先重讀今天的結帳紀錄；有對話框開著就等關掉再更新，避免打斷操作
+      POS.history
+        .reloadToday()
+        .catch(() => {})
+        .then(() => {
+          if (POS.ui.isModalOpen()) pendingRemote = true;
+          else refreshCurrent();
+        });
     });
     document.addEventListener('pos:modals-closed', () => {
       if (!pendingRemote) return;
@@ -194,5 +202,8 @@
     requestPersistentStorage();
   }
 
-  boot();
+  boot().catch((err) => {
+    console.error(err);
+    viewEl.innerHTML = '<p class="empty big">啟動失敗：' + U.esc(err && err.message ? err.message : String(err)) + '</p>';
+  });
 })();

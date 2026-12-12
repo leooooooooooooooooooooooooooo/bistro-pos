@@ -16,8 +16,6 @@
       const set = s.settings;
       const areas = U.sortBy(s.areas, 'sort');
       const tables = U.sortBy(s.tables, 'sort');
-      const kb = Math.round(POS.store.usageBytes() / 1024);
-      const days = POS.store.listDays();
 
       root.innerHTML =
         '<div class="page-head"><h1>設定</h1></div><div class="settings-grid">' +
@@ -73,8 +71,9 @@
         installSection() +
         // 資料與備份
         '<section class="panel pad"><h2>資料與備份</h2>' +
-        '<p class="muted">所有資料只存在<b>這台電腦的這個瀏覽器</b>裡。清除瀏覽器資料、重灌或換電腦之前，一定要先下載備份。' +
-        '目前用了約 ' + U.num(kb) + ' KB（瀏覽器上限大約 5,000 KB），有 ' + days.length + ' 天的結帳紀錄。</p>' +
+        '<p class="muted">所有資料只存在<b>這台裝置的這個瀏覽器</b>裡。清除瀏覽器資料、重灌或換裝置之前，一定要先下載備份。' +
+        (set.lastBackupAt ? '上次下載備份：' + U.fmtDateTime(set.lastBackupAt) + '。' : '還沒有下載過備份。') + '</p>' +
+        '<p class="muted small" data-fill="usage">正在計算使用空間…</p>' +
         '<div class="btn-wrap"><button type="button" class="btn btn-primary" data-action="backup">下載備份檔</button>' +
         '<label class="btn file-btn">從備份檔還原<input type="file" accept=".json,application/json" data-action="restore"></label></div>' +
         '<div class="danger-zone">' +
@@ -83,6 +82,29 @@
         '<div><b>恢復初始資料</b><p class="muted small">菜單、桌位、設定恢復成一開始的內容，並放回示範訂單；你自己改過的內容會不見。</p>' +
         '<button type="button" class="btn btn-danger" data-action="demo">恢復初始資料</button></div>' +
         '</div></section></div>';
+      fillUsage();
+    }
+
+    /** 非同步填入：結帳紀錄天數、使用空間 */
+    async function fillUsage() {
+      const el = root.querySelector('[data-fill="usage"]');
+      if (!el) return;
+      try {
+        const days = await POS.history.listDays();
+        const kb = Math.round(POS.store.usageBytes() / 1024);
+        let text = '結帳紀錄：' + days.length + ' 天';
+        if (POS.history.mode === 'idb') {
+          const est = await POS.history.estimate();
+          text += '，存在 IndexedDB（容量大）';
+          if (est && est.quota) text += '；這個網站已用約 ' + U.num(est.usage / 1048576) + ' MB，可用約 ' + U.num(est.quota / 1048576) + ' MB';
+        } else {
+          text += '，存在 localStorage（這個瀏覽器不能用 IndexedDB，上限約 5 MB，請常備份）';
+        }
+        text += '。目前狀態（菜單、桌位、進行中的單）約 ' + U.num(kb) + ' KB。';
+        el.textContent = text;
+      } catch (e) {
+        el.textContent = '無法計算使用空間';
+      }
     }
 
     /** 安裝成 App：依照目前的裝置和開啟方式，顯示可以怎麼安裝 */
@@ -294,11 +316,22 @@
       draw();
     }
 
-    function backup() {
+    async function backup() {
+      let data;
+      try {
+        data = await POS.store.exportAll();
+      } catch (err) {
+        toast('備份失敗：' + err.message, 'error');
+        return;
+      }
       const d = new Date();
       const stamp = U.fmtDate(d) + '-' + U.pad2(d.getHours()) + U.pad2(d.getMinutes());
-      U.download('餐酒館POS備份-' + stamp + '.json', JSON.stringify(POS.store.exportAll()), 'application/json');
+      U.download('POS備份-' + stamp + '.json', JSON.stringify(data), 'application/json');
+      POS.store.commit((s) => {
+        s.settings.lastBackupAt = Date.now();
+      });
       toast('已下載備份檔，請存到隨身碟或雲端硬碟', 'ok');
+      draw();
     }
 
     function restore(input) {
@@ -320,7 +353,7 @@
         );
         if (!ok) return;
         try {
-          POS.store.importAll(data);
+          await POS.store.importAll(data);
         } catch (err) {
           toast(err.message, 'error');
           return;
@@ -332,7 +365,7 @@
     }
 
     async function startFresh() {
-      const days = POS.store.listDays().length;
+      const days = (await POS.history.listDays()).length;
       const pick = await POS.ui.choose({
         title: '開始正式營業',
         message:
@@ -343,9 +376,14 @@
           { label: '清除並開始營業', value: 'go', kind: 'danger' },
         ],
       });
-      if (pick === 'backup') backup();
+      if (pick === 'backup') await backup();
       if (pick !== 'go') return;
-      POS.store.startFresh();
+      try {
+        await POS.store.startFresh();
+      } catch (err) {
+        toast('清除失敗：' + err.message, 'error');
+        return;
+      }
       toast('已清除，可以開始營業了', 'ok');
       location.hash = '#/tables';
     }
@@ -356,7 +394,12 @@
         okLabel: '恢復',
       });
       if (!ok) return;
-      POS.store.resetDemo();
+      try {
+        await POS.store.resetDemo();
+      } catch (err) {
+        toast('恢復失敗：' + err.message, 'error');
+        return;
+      }
       toast('已恢復初始資料', 'ok');
       location.hash = '#/tables';
     }

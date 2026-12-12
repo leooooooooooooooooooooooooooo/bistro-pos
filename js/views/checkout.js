@@ -249,17 +249,20 @@
       draw();
     }
 
-    function finish() {
-      if (totals().total !== paidSum()) return;
+    let finishing = false;
+    async function finish() {
+      if (finishing || totals().total !== paidSum()) return;
+      finishing = true;
       let closed;
       try {
-        closed = POS.store.finalizeOrder(tableId, {
+        closed = await POS.store.finalizeOrder(tableId, {
           discount: ui.discount,
           serviceCharge: ui.service,
           payments: ui.payments,
         });
       } catch (err) {
-        POS.ui.toast(err.message, 'error');
+        finishing = false;
+        POS.ui.toast('結帳失敗：' + err.message, 'error');
         return;
       }
       POS.ui.modal({

@@ -476,7 +476,12 @@
         cancelLabel: '返回',
       });
       if (!ok) return;
-      POS.store.cancelOrder(tableId);
+      try {
+        await POS.store.cancelOrder(tableId);
+      } catch (err) {
+        POS.ui.toast('取消失敗：' + err.message, 'error');
+        return;
+      }
       location.hash = '#/tables';
     }
 

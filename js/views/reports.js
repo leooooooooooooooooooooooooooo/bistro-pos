@@ -88,9 +88,9 @@
     const st = () => POS.store.state;
     const cutoff = () => st().settings.dayCutoffHour;
     const today = () => U.businessDate(Date.now(), cutoff());
-    const ui = { date: today(), allItems: false };
-    const days0 = POS.store.listDays();
-    if (!POS.store.readDay(ui.date).length && days0.length) ui.date = days0[days0.length - 1];
+    // autoPick：第一次打開時，今天沒有資料就跳到最近有資料的那天
+    const ui = { date: today(), allItems: false, autoPick: true };
+    let loadToken = 0;
 
     const catName = (id) => {
       const c = st().categories.find((x) => x.id === id);
@@ -188,11 +188,24 @@
       );
     }
 
-    function draw() {
+    async function draw() {
+      const my = ++loadToken;
+      let orders;
+      let days;
+      try {
+        days = await POS.history.listDays();
+        if (ui.autoPick) {
+          ui.autoPick = false;
+          if (days.indexOf(ui.date) < 0 && days.length) ui.date = days[days.length - 1];
+        }
+        orders = await POS.history.getDay(ui.date);
+      } catch (err) {
+        root.innerHTML = '<p class="empty big">讀取結帳紀錄失敗：' + esc(err.message) + '</p>';
+        return;
+      }
+      if (my !== loadToken) return; // 使用者已經切到別天了
       const s = st();
-      const orders = POS.store.readDay(ui.date);
       const r = summarize(orders);
-      const days = POS.store.listDays();
       const isToday = ui.date === today();
       root.innerHTML =
         '<div class="page-head"><h1>日結報表</h1>' +
@@ -217,8 +230,8 @@
               : ''));
     }
 
-    function showDetail(orderId) {
-      const o = POS.store.readDay(ui.date).find((x) => x.id === orderId);
+    async function showDetail(orderId) {
+      const o = (await POS.history.getDay(ui.date)).find((x) => x.id === orderId);
       if (!o) return;
       const t = o.totals;
       const lines = o.lines
@@ -281,13 +294,18 @@
         validate: (v) => (v ? '' : '請輸入原因'),
       });
       if (reason == null) return;
-      POS.store.voidClosedOrder(ui.date, o.id, reason);
+      try {
+        await POS.store.voidClosedOrder(ui.date, o.id, reason);
+      } catch (err) {
+        POS.ui.toast('作廢失敗：' + err.message, 'error');
+        return;
+      }
       POS.ui.toast('已作廢單號 #' + o.no, 'ok');
       draw();
     }
 
-    function exportOrders() {
-      const orders = POS.store.readDay(ui.date).slice().sort((a, b) => a.closedAt - b.closedAt);
+    async function exportOrders() {
+      const orders = (await POS.history.getDay(ui.date)).slice().sort((a, b) => a.closedAt - b.closedAt);
       const rows = [['單號', '營業日', '桌號', '人數', '開桌時間', '結帳時間', '品項小計', '折扣', '服務費', '總計', '付款明細', '找零', '狀態', '作廢原因']];
       orders.forEach((o) =>
         rows.push([
@@ -300,8 +318,8 @@
       U.download('日結-訂單-' + ui.date + '.csv', U.toCSV(rows), 'text/csv;charset=utf-8');
     }
 
-    function exportItems() {
-      const r = summarize(POS.store.readDay(ui.date));
+    async function exportItems() {
+      const r = summarize(await POS.history.getDay(ui.date));
       const rows = [['品項', '分類', '數量', '金額（原價）']];
       Object.keys(r.items)
         .map((k) => r.items[k])
@@ -310,8 +328,8 @@
       U.download('日結-品項-' + ui.date + '.csv', U.toCSV(rows), 'text/csv;charset=utf-8');
     }
 
-    function printDaily() {
-      const r = summarize(POS.store.readDay(ui.date));
+    async function printDaily() {
+      const r = summarize(await POS.history.getDay(ui.date));
       const row = (a, b) => '<tr><td>' + a + '</td><td class="num">' + b + '</td></tr>';
       const methods = Object.keys(r.methods).map((k) => ({ name: k, count: r.methods[k].count, amount: r.methods[k].amount }));
       const items = Object.keys(r.items).map((k) => r.items[k]).sort((a, b) => b.qty - a.qty);

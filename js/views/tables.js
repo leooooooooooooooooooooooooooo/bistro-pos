@@ -38,10 +38,10 @@
       const tables = U.sortBy(s.tables, 'sort');
       const busy = tables.filter((t) => s.openOrders[t.id]).length;
       const today = U.businessDate(Date.now(), set.dayCutoffHour);
-      const revenue = POS.store
-        .readDay(today)
-        .filter((o) => o.status === 'paid')
-        .reduce((n, o) => n + o.totals.total, 0);
+      const todayOrders = POS.history.cachedDay(today);
+      const revenue = todayOrders.filter((o) => o.status === 'paid').reduce((n, o) => n + o.totals.total, 0);
+      const backupDays = set.lastBackupAt ? Math.floor((Date.now() - set.lastBackupAt) / 86400000) : null;
+      const needBackup = !set.demo && todayOrders.length > 0 && (backupDays === null || backupDays >= 7);
       const groups = areas.map((a) => ({ name: a.name, tables: tables.filter((t) => t.areaId === a.id) }));
       const orphan = tables.filter((t) => !areas.some((a) => a.id === t.areaId));
       if (orphan.length) groups.push({ name: '未分區', tables: orphan });
@@ -50,6 +50,10 @@
         (set.demo
           ? '<div class="banner">菜單已經是店裡的真實菜單；桌上的客人和前一天的營業紀錄是<b>示範訂單</b>，可以隨意點點看。' +
             '正式使用前，到「設定」→「資料與備份」按「開始正式營業」清掉示範訂單（菜單和桌位會保留）。桌位是暫定的，記得到「設定」改成店裡實際的桌子。</div>'
+          : '') +
+        (needBackup
+          ? '<div class="banner">' + (backupDays === null ? '還沒有下載過備份。' : '已經 ' + backupDays + ' 天沒有下載備份了。') +
+            '資料只存在這台裝置裡，建議打烊後到「設定」按「下載備份檔」。 <a class="link-btn" href="#/settings">去備份</a></div>'
           : '') +
         '<div class="page-head"><h1>桌位</h1><div class="head-stats">' +
         '<span>用餐中 <b>' + busy + '</b> 桌</span>' +
