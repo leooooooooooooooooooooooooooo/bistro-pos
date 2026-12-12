@@ -15,7 +15,7 @@
 
 POS 可以「安裝成 App」：裝好後主畫面會有 POS 圖示，打開是全螢幕，沒有網路也能用。
 
-1. 先把 POS 放到網路上，取得一個網址（這一步還沒做，需要你決定放在哪裡）
+1. 網址：**https://leooooooooooooooooooooooooooo.github.io/bistro-pos/**
 2. 用平板或手機打開網址：
    - iPad／iPhone：用 **Safari** 打開，點「分享」，選「**加入主畫面**」
    - Android：用 **Chrome** 打開，點右上角「⋮」，選「**安裝應用程式**」
@@ -87,3 +87,4 @@ bistro-pos/
 - **每次修改檔案後**：把 `sw.js` 的 `VERSION` 和 `js/util.js` 的 `POS.VERSION` 改成同一個新版號；新增檔案要加進 `sw.js` 的 `FILES`，裝置才會收到更新
 - 離線功能只在 https 或 localhost 啟用；雙擊檔案（file://）時會自動略過
 - 開發時可以在專案根目錄用 `python -m http.server 8765 --directory bistro-pos` 開本機預覽
+- 發布到網站：程式碼在公開倉庫 https://github.com/leooooooooooooooooooooooooooo/bistro-pos （只有這個資料夾），用 `tools/deploy-pos.ps1` 推上去，GitHub Pages 約 1 分鐘更新。**要先經過店長同意才上線**，因為店裡的平板會跟著更新
