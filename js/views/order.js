@@ -120,9 +120,7 @@
             const options = [];
             groups.forEach((g) =>
               g.choices.forEach((c) => {
-                if (sel.has(c.id)) {
-                  options.push({ groupId: g.id, groupName: g.name, choiceId: c.id, name: c.name, price: Number(c.price) || 0 });
-                }
+                if (sel.has(c.id)) options.push(O.optionFrom(g, c));
               })
             );
             opts.onSave(options, qty, wrap.querySelector('.note').value.trim());
@@ -214,7 +212,11 @@
       if (l.status === 'sent') {
         return (
           '<div class="line is-sent"><div class="l-main"><div class="l-name">' + esc(l.name) + ' × ' + l.qty + '</div>' + meta +
-          '<div class="l-state">✓ ' + U.fmtTime(l.sentAt) + ' 已送' + U.stationName(l.station) + '</div></div>' +
+          '<div class="l-state">✓ ' + U.fmtTime(l.sentAt) +
+          (l.station === 'none'
+            ? ' 已記錄'
+            : ' 已送' + Array.from(new Set(O.ticketEntries(l).map((e) => U.stationName(e.station)))).join('、')) +
+          '</div></div>' +
           '<div class="l-side"><div class="l-amt">' + money(l.unitPrice * l.qty) + '</div>' +
           '<button type="button" class="link-btn danger" data-action="void" data-id="' + esc(l.id) + '">作廢</button></div></div>'
         );
@@ -363,11 +365,13 @@
       mutate((s) => {
         counts = O.sendPending(s, tableId);
       });
-      if (counts) {
+      if (counts && Object.keys(counts).length) {
         POS.ui.toast(
           '已送出：' + Object.keys(counts).map((k) => U.stationName(k) + ' ' + counts[k] + ' 項').join('、'),
           'ok'
         );
+      } else if (counts) {
+        POS.ui.toast('已記錄（這些品項不需要出單）', 'ok');
       }
     }
 

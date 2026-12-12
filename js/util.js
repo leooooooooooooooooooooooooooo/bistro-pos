@@ -4,7 +4,7 @@
   const POS = (window.POS = window.POS || {});
   POS.views = POS.views || {};
   /** 版號：修改 POS 檔案時要和 sw.js 的 VERSION 一起改 */
-  POS.VERSION = '0.4.0';
+  POS.VERSION = '0.5.0';
 
   const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   /** 放進 HTML 前一律跳脫，避免品名等文字破壞畫面 */
@@ -69,7 +69,9 @@
     return arr.slice().sort((a, b) => (a[key] || 0) - (b[key] || 0));
   }
   function stationName(station) {
-    return station === 'bar' ? '吧台' : '廚房';
+    if (station === 'bar') return '吧台';
+    if (station === 'none') return '不出單';
+    return '廚房';
   }
   function isCash(method) {
     return String(method).indexOf('現金') >= 0;

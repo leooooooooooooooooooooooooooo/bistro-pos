@@ -43,7 +43,7 @@
     if (!s.counters || typeof s.counters !== 'object') s.counters = {};
     s.items.forEach((i) => {
       if (!Array.isArray(i.optionGroupIds)) i.optionGroupIds = [];
-      i.station = i.station === 'bar' ? 'bar' : 'kitchen';
+      i.station = ['kitchen', 'bar', 'none'].indexOf(i.station) >= 0 ? i.station : 'kitchen';
       i.price = Math.round(Number(i.price) || 0);
     });
     s.optionGroups.forEach((g) => {
@@ -64,8 +64,13 @@
   /** 啟動：讀取狀態；第一次使用時放入初始資料（需先呼叫 POS.history.open） */
   async function load() {
     const saved = readJSON(STATE_KEY, null);
-    if (saved && saved.schema) state = normalize(saved);
-    else await installDemo();
+    if (saved && saved.schema) {
+      state = normalize(saved);
+      // 還在示範模式（還沒按「開始正式營業」）而且初始菜單有新版：直接換成新的初始資料
+      if (state.settings.demo && (state.menuVersion || 1) < POS.seed.MENU_VERSION) await installDemo();
+    } else {
+      await installDemo();
+    }
     pruneTickets();
     return state;
   }

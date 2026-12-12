@@ -14,15 +14,21 @@
   const optionText = (l) => (l.options || []).map((o) => o.name).join('、');
   const itemGroups = (s, item) => (item.optionGroupIds || []).map((id) => getGroup(s, id)).filter(Boolean);
 
+  const STATIONS = ['kitchen', 'bar', 'none'];
+  // 選項的角色：drink＝附餐飲料（送單時另外出到吧台）、drinkMod＝飲料的甜度冰塊（跟著飲料走）
+  const DRINK_ROLES = ['drink', 'drinkMod'];
+
+  function optionFrom(g, c) {
+    return { groupId: g.id, groupName: g.name, choiceId: c.id, name: c.name, price: Number(c.price) || 0, role: g.role || '' };
+  }
+
   /** 依選到的選項 id，照群組順序整理成點單用的選項資料 */
   function makeOptions(s, item, choiceIds) {
     const picked = new Set(choiceIds || []);
     const out = [];
     itemGroups(s, item).forEach((g) =>
       g.choices.forEach((c) => {
-        if (picked.has(c.id)) {
-          out.push({ groupId: g.id, groupName: g.name, choiceId: c.id, name: c.name, price: Number(c.price) || 0 });
-        }
+        if (picked.has(c.id)) out.push(optionFrom(g, c));
       })
     );
     return out;
@@ -85,7 +91,7 @@
       itemId: item.id,
       name: item.name,
       categoryId: item.categoryId,
-      station: item.station === 'bar' ? 'bar' : 'kitchen',
+      station: STATIONS.indexOf(item.station) >= 0 ? item.station : 'kitchen',
       basePrice: item.price,
       unitPrice: unitPriceOf(item.price, options),
       qty,
@@ -123,36 +129,51 @@
     o.lines = o.lines.filter((l) => l.status !== 'pending');
   }
 
-  /** 送單：未送出的品項依「廚房／吧台」分開出單，回傳各區數量 */
+  /** 把一行點單拆成各出單區要做的內容：主體給自己的出單區，附餐飲料另外給吧台 */
+  function ticketEntries(l) {
+    if (l.station === 'none') return [];
+    const opts = l.options || [];
+    if (l.station === 'bar') return [{ station: 'bar', name: l.name, qty: l.qty, options: optionText(l), note: l.note }];
+    const own = opts.filter((x) => DRINK_ROLES.indexOf(x.role) < 0).map((x) => x.name).join('、');
+    const mods = opts.filter((x) => x.role === 'drinkMod').map((x) => x.name).join('、');
+    const out = [{ station: l.station, name: l.name, qty: l.qty, options: own, note: l.note }];
+    opts
+      .filter((x) => x.role === 'drink')
+      .forEach((d) =>
+        out.push({ station: 'bar', name: d.name, qty: l.qty, options: mods, note: '附餐：' + l.name + (l.note ? '　' + l.note : '') })
+      );
+    return out;
+  }
+
+  function pushTickets(s, o, type, ts, entries) {
+    const byStation = {};
+    entries.forEach((e) => {
+      (byStation[e.station] = byStation[e.station] || []).push({ name: e.name, qty: e.qty, options: e.options, note: e.note });
+    });
+    const counts = {};
+    Object.keys(byStation).forEach((station) => {
+      s.tickets.push({
+        id: U.uid('tk'), type, orderId: o.id, orderNo: o.no, tableId: o.tableId, tableName: o.tableName,
+        station, createdAt: ts, status: 'new', lines: byStation[station],
+      });
+      counts[station] = byStation[station].reduce((n, x) => n + x.qty, 0);
+    });
+    return counts;
+  }
+
+  /** 送單：依「廚房／吧台」分開出單（附餐飲料自動出到吧台，「不出單」的品項只記錄），回傳各區數量 */
   function sendPending(s, tableId, ts) {
     ts = ts || Date.now();
     const o = requireOrder(s, tableId);
     const pend = pendingLines(o);
     if (!pend.length) return null;
-    const byStation = {};
+    const entries = [];
     pend.forEach((l) => {
       l.status = 'sent';
       l.sentAt = ts;
-      (byStation[l.station] = byStation[l.station] || []).push(l);
+      ticketEntries(l).forEach((e) => entries.push(e));
     });
-    const counts = {};
-    Object.keys(byStation).forEach((station) => {
-      const lines = byStation[station];
-      s.tickets.push({
-        id: U.uid('tk'),
-        type: 'order',
-        orderId: o.id,
-        orderNo: o.no,
-        tableId,
-        tableName: o.tableName,
-        station,
-        createdAt: ts,
-        status: 'new',
-        lines: lines.map((l) => ({ name: l.name, qty: l.qty, options: optionText(l), note: l.note })),
-      });
-      counts[station] = qtyOf(lines);
-    });
-    return counts;
+    return pushTickets(s, o, 'order', ts, entries);
   }
 
   /** 作廢已送出的品項（可只作廢部分數量），並通知廚房／吧台 */
@@ -171,20 +192,12 @@
     target.status = 'void';
     target.voidAt = ts;
     target.voidReason = String(reason || '').trim();
-    s.tickets.push({
-      id: U.uid('tk'),
-      type: 'void',
-      orderId: o.id,
-      orderNo: o.no,
-      tableId,
-      tableName: o.tableName,
-      station: target.station,
-      createdAt: ts,
-      status: 'new',
-      lines: [
-        { name: target.name, qty, options: optionText(target), note: target.voidReason ? '原因：' + target.voidReason : '' },
-      ],
-    });
+    // 通知做這道菜（和附餐飲料）的出單區
+    const why = target.voidReason ? '原因：' + target.voidReason : '';
+    const entries = ticketEntries(Object.assign({}, target, { qty, note: '' })).map((e) =>
+      Object.assign(e, { note: [e.note, why].filter(Boolean).join('　') })
+    );
+    pushTickets(s, o, 'void', ts, entries);
     return target;
   }
 
@@ -281,8 +294,8 @@
   }
 
   POS.orders = {
-    getTable, getItem, getGroup, itemGroups, activeLines, pendingLines, sentLines, qtyOf, optionText,
-    makeOptions, openTable, addLine, updatePendingLine, changeQty, dropPending, sendPending, voidLine,
+    STATIONS, getTable, getItem, getGroup, itemGroups, activeLines, pendingLines, sentLines, qtyOf, optionText,
+    optionFrom, makeOptions, ticketEntries, openTable, addLine, updatePendingLine, changeQty, dropPending, sendPending, voidLine,
     moveTable, mergeTable, calcTotals, rateLabel, discountLabel, buildClosedOrder,
   };
 })();

@@ -184,7 +184,8 @@
         '<label class="field"><span>分類</span><select class="input f-cat">' +
         cats.map((c) => '<option value="' + esc(c.id) + '"' + (c.id === catId ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') +
         '</select></label>' +
-        '<label class="field"><span>出單到</span><select class="input f-station"><option value="kitchen">廚房</option><option value="bar">吧台</option></select></label>' +
+        '<label class="field"><span>出單到</span><select class="input f-station"><option value="kitchen">廚房</option><option value="bar">吧台</option>' +
+        '<option value="none">不出單（禮盒、課程、寄杯卷等）</option></select></label>' +
         '<fieldset class="field full"><legend>加點選項（點單時會跳出來選）</legend><div class="check-list">' +
         (s.optionGroups.length
           ? s.optionGroups
@@ -225,7 +226,7 @@
                 name,
                 price,
                 categoryId: wrap.querySelector('.f-cat').value,
-                station: wrap.querySelector('.f-station').value === 'bar' ? 'bar' : 'kitchen',
+                station: POS.orders.STATIONS.indexOf(wrap.querySelector('.f-station').value) >= 0 ? wrap.querySelector('.f-station').value : 'kitchen',
                 optionGroupIds: Array.from(wrap.querySelectorAll('.f-group:checked')).map((x) => x.value),
                 soldOut: wrap.querySelector('.f-soldout').checked,
               };
@@ -271,7 +272,8 @@
         '<label class="field"><span>群組名稱</span><input class="input g-name" maxlength="20" placeholder="例如：冰塊" value="' + esc(g ? g.name : '') + '"' + (g ? '' : ' autofocus') + '></label>' +
         '<div class="chip-row" style="margin:12px 0">' +
         '<label class="check"><input type="checkbox" class="g-req"' + (g && g.required ? ' checked' : '') + '> 必選（例如熟度、冰塊）</label>' +
-        '<label class="check"><input type="checkbox" class="g-multi"' + (g && g.multi ? ' checked' : '') + '> 可複選（例如加點配料）</label></div>' +
+        '<label class="check"><input type="checkbox" class="g-multi"' + (g && g.multi ? ' checked' : '') + '> 可複選（例如加點配料）</label>' +
+        '<label class="check"><input type="checkbox" class="g-drink"' + (g && g.role === 'drink' ? ' checked' : '') + '> 附餐飲料（送單時另外出一張吧台單）</label></div>' +
         '<div class="field"><span>選項名稱與加價（元，不加價填 0）</span><div class="choices"></div>' +
         '<div><button type="button" class="btn btn-sm" data-add>＋ 新增選項</button></div></div>' +
         '<label class="field" style="margin-top:12px"><span>預設選項（只對單選有效，點單時先幫你選好）</span><select class="input g-def"></select></label>';
@@ -359,6 +361,7 @@
                 multi,
                 choices: list,
                 defaultChoiceId: !multi && list.some((c) => c.id === def) ? def : '',
+                role: wrap.querySelector('.g-drink').checked ? 'drink' : g && g.role === 'drinkMod' ? 'drinkMod' : '',
               };
               POS.store.commit((s) => {
                 const target = g ? s.optionGroups.find((x) => x.id === g.id) : null;
