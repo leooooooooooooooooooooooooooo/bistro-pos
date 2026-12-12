@@ -146,10 +146,18 @@
     return POS.util.businessDate(Date.now(), st ? st.settings.dayCutoffHour : 5);
   }
 
+  /** 有些瀏覽器（例如直接雙擊開檔時）打開 IndexedDB 會一直沒有回應，等太久就放棄 */
+  function withTimeout(promise, ms, message) {
+    return Promise.race([
+      promise,
+      new Promise((resolve, reject) => setTimeout(() => reject(new Error(message)), ms)),
+    ]);
+  }
+
   /** 啟動時呼叫：打開資料庫、搬舊資料 */
   async function open() {
     try {
-      db = await openDB();
+      db = await withTimeout(openDB(), 4000, 'IndexedDB 沒有回應');
       mode = 'idb';
       const moved = await migrateFromLocalStorage();
       if (moved) console.info('已把 ' + moved + ' 筆舊結帳紀錄搬到 IndexedDB');
