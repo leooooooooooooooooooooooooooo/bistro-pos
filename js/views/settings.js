@@ -80,8 +80,8 @@
         '<div class="danger-zone">' +
         '<div><b>開始正式營業</b><p class="muted small">清掉所有訂單、出單和報表紀錄（包含示範資料），保留菜單、桌位和設定。</p>' +
         '<button type="button" class="btn btn-warn" data-action="fresh">開始正式營業</button></div>' +
-        '<div><b>重設成示範資料</b><p class="muted small">全部資料（包含菜單和桌位）恢復成示範內容，適合拿來展示給客戶看。</p>' +
-        '<button type="button" class="btn btn-danger" data-action="demo">重設成示範資料</button></div>' +
+        '<div><b>恢復初始資料</b><p class="muted small">菜單、桌位、設定恢復成一開始的內容，並放回示範訂單；你自己改過的內容會不見。</p>' +
+        '<button type="button" class="btn btn-danger" data-action="demo">恢復初始資料</button></div>' +
         '</div></section></div>';
     }
 
@@ -351,13 +351,13 @@
     }
 
     async function resetDemo() {
-      const ok = await POS.ui.confirm('所有資料（菜單、桌位、訂單、報表、設定）都會變回示範內容，無法復原。確定嗎？', {
+      const ok = await POS.ui.confirm('所有資料（菜單、桌位、訂單、報表、設定）都會恢復成一開始的內容，你自己改過的會不見，而且無法復原。確定嗎？', {
         danger: true,
-        okLabel: '重設',
+        okLabel: '恢復',
       });
       if (!ok) return;
       POS.store.resetDemo();
-      toast('已重設成示範資料', 'ok');
+      toast('已恢復初始資料', 'ok');
       location.hash = '#/tables';
     }
 
