@@ -70,6 +70,7 @@
           : '<p class="empty">還沒有桌位</p>') +
         '<div style="margin-top:12px"><button type="button" class="btn btn-sm" data-action="tb-add">＋ 新增桌位</button>' +
         ' <span class="muted small">桌名、區域、座位數改完會自動儲存</span></div></section>' +
+        installSection() +
         // 資料與備份
         '<section class="panel pad"><h2>資料與備份</h2>' +
         '<p class="muted">所有資料只存在<b>這台電腦的這個瀏覽器</b>裡。清除瀏覽器資料、重灌或換電腦之前，一定要先下載備份。' +
@@ -82,6 +83,49 @@
         '<div><b>重設成示範資料</b><p class="muted small">全部資料（包含菜單和桌位）恢復成示範內容，適合拿來展示給客戶看。</p>' +
         '<button type="button" class="btn btn-danger" data-action="demo">重設成示範資料</button></div>' +
         '</div></section></div>';
+    }
+
+    /** 安裝成 App：依照目前的裝置和開啟方式，顯示可以怎麼安裝 */
+    function installSection() {
+      const ua = navigator.userAgent;
+      const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      let body;
+      if (POS.app.isStandalone()) {
+        body = '<p>✓ 現在就是用 App 模式打開的。</p>';
+      } else if (location.protocol === 'file:') {
+        body =
+          '<p class="muted">現在是直接打開電腦裡的檔案，這種開法沒辦法安裝成 App。' +
+          '等 POS 放到網路上（有網址）之後，平板和手機打開網址就能安裝。</p>';
+      } else if (POS.app.installPrompt) {
+        body = '<p>這台裝置可以直接安裝：</p><button type="button" class="btn btn-primary" data-action="install">安裝到這台裝置</button>';
+      } else if (isIOS) {
+        body = '<p>iPad／iPhone：用 <b>Safari</b> 打開這個網址，點「分享」按鈕，選「<b>加入主畫面</b>」。</p>';
+      } else {
+        body =
+          '<p>Android：用 <b>Chrome</b> 打開這個網址，點右上角「⋮」，選「<b>安裝應用程式</b>」或「加到主畫面」。<br>' +
+          '電腦：點網址列右邊的「安裝」圖示。</p>';
+      }
+      const offline = POS.app.canUseOffline();
+      return (
+        '<section class="panel pad"><h2>安裝成 App</h2>' + body +
+        '<p class="muted small">離線使用：' + (offline ? '已啟用（沒有網路也能打開）' : '目前的開法無法啟用') +
+        '　·　版本 ' + esc(POS.VERSION) +
+        (POS.app.storagePersisted ? '　·　已請瀏覽器保留資料、不要自動清除' : '') + '</p></section>'
+      );
+    }
+
+    async function install() {
+      const prompt = POS.app.installPrompt;
+      if (!prompt) return;
+      POS.app.installPrompt = null;
+      prompt.prompt();
+      try {
+        const choice = await prompt.userChoice;
+        if (choice && choice.outcome !== 'accepted') toast('沒有安裝，之後可以再按一次');
+      } catch (e) {
+        /* 有些瀏覽器沒有 userChoice */
+      }
+      draw();
     }
 
     function saveSettings(form) {
@@ -341,12 +385,17 @@
         case 'backup': backup(); break;
         case 'fresh': startFresh(); break;
         case 'demo': resetDemo(); break;
+        case 'install': install(); break;
         default: break;
       }
     });
 
+    // 瀏覽器晚一點才告訴我們「可以安裝」時，重畫安裝區塊
+    const onInstallReady = () => draw();
+    document.addEventListener('pos:install-ready', onInstallReady);
+
     draw();
-    return null;
+    return { leave: () => document.removeEventListener('pos:install-ready', onInstallReady) };
   }
 
   POS.views.settings = { render };

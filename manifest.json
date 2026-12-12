@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "餐酒館 POS",
+  "short_name": "POS",
+  "description": "餐酒館點餐收銀系統：開桌、點單、出單、結帳、日結報表",
+  "lang": "zh-Hant-TW",
+  "start_url": "./index.html#/tables",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#15120e",
+  "theme_color": "#15120e",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

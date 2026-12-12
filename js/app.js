@@ -15,7 +15,86 @@
       timers.push(id);
       return id;
     },
+    /** Android／電腦 Chrome 給的「安裝」機會（設定頁的安裝按鈕會用到） */
+    installPrompt: null,
+    storagePersisted: false,
+    isStandalone() {
+      return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    },
+    /** 離線功能只能在 https 或 localhost 開啟；雙擊檔案（file://）時不能用 */
+    canUseOffline() {
+      return 'serviceWorker' in navigator && window.isSecureContext && /^https?:$/.test(location.protocol);
+    },
   };
+
+  /* ---------- 安裝成 App（PWA） ---------- */
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    POS.app.installPrompt = e;
+    document.dispatchEvent(new CustomEvent('pos:install-ready'));
+  });
+  window.addEventListener('appinstalled', () => {
+    POS.app.installPrompt = null;
+    POS.ui.toast('已安裝到這台裝置，之後從主畫面的圖示打開就好', 'ok');
+    document.dispatchEvent(new CustomEvent('pos:install-ready'));
+  });
+
+  function setupServiceWorker() {
+    if (!POS.app.canUseOffline()) return;
+    let updateRequested = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (updateRequested) location.reload();
+    });
+    function offerUpdate(worker) {
+      if (document.getElementById('update-bar')) return;
+      const bar = document.createElement('div');
+      bar.id = 'update-bar';
+      bar.className = 'update-bar';
+      bar.setAttribute('role', 'status');
+      bar.innerHTML =
+        '<span>POS 有新版本</span>' +
+        '<button type="button" class="btn btn-primary btn-sm" data-act="go">立即更新</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-act="later">稍後</button>';
+      bar.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-act]');
+        if (!b) return;
+        if (b.dataset.act === 'go') {
+          updateRequested = true;
+          worker.postMessage('skipWaiting');
+        } else {
+          bar.remove();
+        }
+      });
+      document.body.appendChild(bar);
+    }
+    navigator.serviceWorker
+      .register('sw.js')
+      .then((reg) => {
+        if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
+        reg.addEventListener('updatefound', () => {
+          const w = reg.installing;
+          if (!w) return;
+          w.addEventListener('statechange', () => {
+            if (w.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(w);
+          });
+        });
+        // 店裡的平板可能整天開著，每小時檢查一次有沒有新版本
+        setInterval(() => reg.update().catch(() => {}), 3600000);
+      })
+      .catch((err) => console.warn('離線功能啟用失敗：', err));
+  }
+
+  /** 請瀏覽器不要在空間不足時自動清掉 POS 的資料 */
+  function requestPersistentStorage() {
+    if (!navigator.storage || !navigator.storage.persist) return;
+    navigator.storage
+      .persisted()
+      .then((already) => already || navigator.storage.persist())
+      .then((granted) => {
+        POS.app.storagePersisted = !!granted;
+      })
+      .catch(() => {});
+  }
 
   function updateChrome() {
     const s = POS.store.state;
@@ -111,6 +190,8 @@
     route();
     tick();
     setInterval(tick, 15000);
+    setupServiceWorker();
+    requestPersistentStorage();
   }
 
   boot();
