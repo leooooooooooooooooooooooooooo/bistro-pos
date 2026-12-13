@@ -89,8 +89,81 @@
     const cutoff = () => st().settings.dayCutoffHour;
     const today = () => U.businessDate(Date.now(), cutoff());
     // autoPick：第一次打開時，今天沒有資料就跳到最近有資料的那天
-    const ui = { date: today(), allItems: false, autoPick: true };
+    const ui = { mode: 'day', date: today(), allItems: false, autoPick: true, from: '', to: '' };
     let loadToken = 0;
+
+    function monthRange(offset) {
+      const d = U.parseDate(today());
+      const first = new Date(d.getFullYear(), d.getMonth() + offset, 1);
+      const last = new Date(d.getFullYear(), d.getMonth() + offset + 1, 0);
+      return [U.fmtDate(first), offset === 0 ? today() : U.fmtDate(last)];
+    }
+    [ui.from, ui.to] = monthRange(0);
+
+    function modeSeg() {
+      return (
+        '<div class="seg" role="group" aria-label="報表種類">' +
+        '<button type="button" class="seg-btn' + (ui.mode === 'day' ? ' on' : '') + '" data-action="mode" data-k="day">日結</button>' +
+        '<button type="button" class="seg-btn' + (ui.mode === 'range' ? ' on' : '') + '" data-action="mode" data-k="range">區間</button>' +
+        '<a class="seg-btn" href="#/shift" style="display:inline-flex;align-items:center;text-decoration:none">交班</a></div>'
+      );
+    }
+
+    /** 區間報表：本月、上月、最近 7／30 天或自訂起訖 */
+    async function drawRange() {
+      const my = ++loadToken;
+      let orders;
+      try {
+        orders = await POS.history.getRange(ui.from, ui.to);
+      } catch (err) {
+        root.innerHTML = '<p class="empty big">讀取結帳紀錄失敗：' + esc(err.message) + '</p>';
+        return;
+      }
+      if (my !== loadToken) return;
+      const r = summarize(orders);
+      const byDay = {};
+      orders.forEach((o) => {
+        if (o.status === 'paid') byDay[o.businessDate] = (byDay[o.businessDate] || 0) + o.totals.total;
+      });
+      const days = [];
+      for (let d = ui.from; d <= ui.to && days.length < 370; d = U.addDays(d, 1)) days.push(d);
+      const openDays = days.filter((d) => byDay[d]).length;
+      const methods = Object.keys(r.methods).map((k) => ({ name: k, count: r.methods[k].count, amount: r.methods[k].amount })).sort((a, b) => b.amount - a.amount);
+      const items = Object.keys(r.items).map((k) => r.items[k]).sort((a, b) => b.amount - a.amount);
+      const cats = Object.keys(r.cats).map((id) => ({ name: catName(id), qty: r.cats[id].qty, amount: r.cats[id].amount })).sort((a, b) => b.amount - a.amount);
+      const presets = [['this', '本月'], ['last', '上月'], ['7', '最近 7 天'], ['30', '最近 30 天']];
+      root.innerHTML =
+        '<div class="page-head"><h1>報表</h1>' + modeSeg() +
+        '<div class="date-nav"><input type="date" class="input input-sm range-from" value="' + ui.from + '" aria-label="開始日期"> ～ ' +
+        '<input type="date" class="input input-sm range-to" value="' + ui.to + '" aria-label="結束日期"></div>' +
+        '<div class="chip-row">' + presets.map((p) => '<button type="button" class="chip chip-sm" data-action="preset" data-k="' + p[0] + '">' + p[1] + '</button>').join('') + '</div>' +
+        '<div class="head-actions">' +
+        '<button type="button" class="btn btn-sm" data-action="csv-orders"' + (orders.length ? '' : ' disabled') + '>匯出訂單 CSV</button>' +
+        '<button type="button" class="btn btn-sm" data-action="csv-items"' + (r.count ? '' : ' disabled') + '>匯出品項 CSV</button></div></div>' +
+        '<p class="muted small">' + ui.from + ' ～ ' + ui.to + '（' + days.length + ' 天，有營業 ' + openDays + ' 天）</p>' +
+        (r.count
+          ? '<div class="stat-grid">' +
+            stat('營業額', money(r.revenue), '含服務費 ' + money(r.service)) +
+            stat('日平均', money(openDays ? Math.round(r.revenue / openDays) : 0), '以有營業的天數計算') +
+            stat('結帳桌數', r.count + ' 桌', '平均每桌 ' + money(Math.round(r.revenue / r.count))) +
+            stat('來客數', r.guests + ' 人', '客單價 ' + money(r.guests ? Math.round(r.revenue / r.guests) : 0)) +
+            stat('折扣', money(r.discount), '品項原價合計 ' + money(r.subtotal)) +
+            stat('作廢', r.voidQty + ' 項', money(r.voidAmount) + (r.voidOrders ? '・整單作廢 ' + r.voidOrders + ' 筆' : '')) +
+            '</div>' +
+            '<div class="report-grid">' +
+            '<section class="panel pad"><h2>每日營業額</h2>' +
+            bars(days.map((d) => ({ label: d.slice(5) + '（' + U.weekday(d) + '）', value: byDay[d] || 0, title: d + '：' + money(byDay[d] || 0) }))) + '</section>' +
+            '<section class="panel pad"><h2>付款方式</h2><table class="table"><thead><tr><th>方式</th><th class="num">筆數</th><th class="num">金額</th><th class="num">占比</th></tr></thead><tbody>' +
+            methods.map((m) => '<tr><td>' + esc(m.name) + '</td><td class="num">' + m.count + '</td><td class="num">' + money(m.amount) + '</td><td class="num">' + Math.round((m.amount / r.revenue) * 100) + '%</td></tr>').join('') +
+            '</tbody></table></section></div>' +
+            '<div class="report-grid">' +
+            '<section class="panel pad"><h2>熱賣品項（前 20 名，依金額）</h2><div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>品項</th><th class="num">數量</th><th class="num">金額</th></tr></thead><tbody>' +
+            items.slice(0, 20).map((it, i) => '<tr><td class="muted">' + (i + 1) + '</td><td>' + esc(it.name) + '</td><td class="num">' + it.qty + '</td><td class="num">' + money(it.amount) + '</td></tr>').join('') +
+            '</tbody></table></div></section>' +
+            '<section class="panel pad"><h2>分類營業額</h2>' +
+            bars(cats.map((c) => ({ label: c.name, value: c.amount, title: c.name + '：' + c.qty + ' 項，' + money(c.amount) }))) + '</section></div>'
+          : '<p class="empty big">這段期間沒有結帳紀錄</p>');
+    }
 
     const catName = (id) => {
       const c = st().categories.find((x) => x.id === id);
@@ -189,6 +262,7 @@
     }
 
     async function draw() {
+      if (ui.mode === 'range') return drawRange();
       const my = ++loadToken;
       let orders;
       let days;
@@ -208,7 +282,7 @@
       const r = summarize(orders);
       const isToday = ui.date === today();
       root.innerHTML =
-        '<div class="page-head"><h1>日結報表</h1>' +
+        '<div class="page-head"><h1>報表</h1>' + modeSeg() +
         '<div class="date-nav"><button type="button" class="btn btn-sm" data-action="prev" aria-label="前一天">‹</button>' +
         '<input type="date" class="input input-sm date-input" value="' + ui.date + '" aria-label="營業日">' +
         '<button type="button" class="btn btn-sm" data-action="next" aria-label="後一天">›</button>' +
@@ -326,8 +400,15 @@
       draw();
     }
 
+    /** 目前畫面（日結或區間）的單與檔名用的標籤 */
+    async function currentOrders() {
+      if (ui.mode === 'range') return { orders: await POS.history.getRange(ui.from, ui.to), label: ui.from + '_' + ui.to, kind: '區間' };
+      return { orders: await POS.history.getDay(ui.date), label: ui.date, kind: '日結' };
+    }
+
     async function exportOrders() {
-      const orders = (await POS.history.getDay(ui.date)).slice().sort((a, b) => a.closedAt - b.closedAt);
+      const cur = await currentOrders();
+      const orders = cur.orders.slice().sort((a, b) => a.closedAt - b.closedAt);
       const rows = [['單號', '營業日', '桌號', '人數', '開桌時間', '結帳時間', '品項小計', '折扣', '服務費', '總計', '付款明細', '找零', '狀態', '作廢原因']];
       orders.forEach((o) =>
         rows.push([
@@ -337,17 +418,18 @@
           STATUS[o.status] || o.status, o.voidReason || '',
         ])
       );
-      U.download('日結-訂單-' + ui.date + '.csv', U.toCSV(rows), 'text/csv;charset=utf-8');
+      U.download(cur.kind + '-訂單-' + cur.label + '.csv', U.toCSV(rows), 'text/csv;charset=utf-8');
     }
 
     async function exportItems() {
-      const r = summarize(await POS.history.getDay(ui.date));
+      const cur = await currentOrders();
+      const r = summarize(cur.orders);
       const rows = [['品項', '分類', '數量', '金額（原價）']];
       Object.keys(r.items)
         .map((k) => r.items[k])
         .sort((a, b) => b.amount - a.amount)
         .forEach((it) => rows.push([it.name, catName(it.categoryId), it.qty, it.amount]));
-      U.download('日結-品項-' + ui.date + '.csv', U.toCSV(rows), 'text/csv;charset=utf-8');
+      U.download(cur.kind + '-品項-' + cur.label + '.csv', U.toCSV(rows), 'text/csv;charset=utf-8');
     }
 
     async function printDaily() {
@@ -383,14 +465,27 @@
         case 'csv-orders': exportOrders(); break;
         case 'csv-items': exportItems(); break;
         case 'print': printDaily(); break;
+        case 'mode': ui.mode = b.dataset.k; draw(); break;
+        case 'preset': {
+          const k = b.dataset.k;
+          if (k === 'this') [ui.from, ui.to] = monthRange(0);
+          else if (k === 'last') [ui.from, ui.to] = monthRange(-1);
+          else [ui.from, ui.to] = [U.addDays(today(), -(Number(k) - 1)), today()];
+          draw();
+          break;
+        }
         default: break;
       }
     });
     root.addEventListener('change', (e) => {
-      if (e.target.classList.contains('date-input') && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) {
-        ui.date = e.target.value;
-        draw();
-      }
+      const v = e.target.value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+      if (e.target.classList.contains('date-input')) ui.date = v;
+      else if (e.target.classList.contains('range-from')) ui.from = v;
+      else if (e.target.classList.contains('range-to')) ui.to = v;
+      else return;
+      if (ui.from > ui.to) [ui.from, ui.to] = [ui.to, ui.from];
+      draw();
     });
 
     draw();

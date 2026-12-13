@@ -36,7 +36,7 @@
   function normalize(s) {
     s.schema = SCHEMA;
     s.settings = Object.assign(POS.seed.defaultSettings(), s.settings || {});
-    ['categories', 'items', 'optionGroups', 'areas', 'tables', 'tickets', 'keeps', 'staff', 'audit'].forEach((k) => {
+    ['categories', 'items', 'optionGroups', 'areas', 'tables', 'tickets', 'keeps', 'staff', 'audit', 'shifts'].forEach((k) => {
       if (!Array.isArray(s[k])) s[k] = [];
     });
     if (!s.openOrders || typeof s.openOrders !== 'object') s.openOrders = {};
@@ -59,6 +59,7 @@
     st.dayCutoffHour = Number(st.dayCutoffHour) || 0;
     st.diningLimitMinutes = Number(st.diningLimitMinutes) || 0;
     st.lastBackupAt = Number(st.lastBackupAt) || 0;
+    st.lastFloat = Number(st.lastFloat) || 0;
     return s;
   }
 

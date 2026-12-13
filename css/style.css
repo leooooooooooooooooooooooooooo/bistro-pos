@@ -372,6 +372,10 @@ select.input { padding-right: 8px; }
 .keep-card.is-expired { border-color: var(--danger); }
 .done-box .note-box { margin-top: 12px; text-align: left; }
 
+/* ---------- 交班 ---------- */
+.denom-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; }
+@media (max-width: 560px) { .denom-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 /* ---------- 菜單管理 ---------- */
 .menu-admin { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
 .cat-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }

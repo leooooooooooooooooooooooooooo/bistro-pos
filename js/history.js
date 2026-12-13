@@ -173,6 +173,16 @@
     return mode === 'idb' ? idbGetDay(date) : lsReadDay(date);
   }
 
+  /** 一段期間（含頭尾的營業日）的所有單 */
+  async function getRange(from, to) {
+    if (from > to) return [];
+    if (mode === 'idb') {
+      const t = db.transaction(STORE, 'readonly');
+      return reqP(t.objectStore(STORE).index('businessDate').getAll(IDBKeyRange.bound(from, to)));
+    }
+    return [].concat(...lsListDays().filter((d) => d >= from && d <= to).map(lsReadDay));
+  }
+
   function updateCache(order) {
     const d = order.businessDate;
     if (!cache[d] && d !== todayKey()) return;
@@ -251,7 +261,7 @@
   }
 
   POS.history = {
-    open, getDay, put, putMany, listDays, clearAll, exportDays, reloadToday, cachedDay, estimate, todayKey,
+    open, getDay, getRange, put, putMany, listDays, clearAll, exportDays, reloadToday, cachedDay, estimate, todayKey,
     get mode() {
       return mode;
     },

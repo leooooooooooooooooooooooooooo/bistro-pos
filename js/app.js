@@ -161,7 +161,7 @@
     root.className = 'view view-' + name;
     viewEl.innerHTML = '';
     viewEl.appendChild(root);
-    const navName = name === 'order' || name === 'checkout' ? 'tables' : name;
+    const navName = name === 'order' || name === 'checkout' ? 'tables' : name === 'shift' ? 'reports' : name;
     document.querySelectorAll('[data-nav]').forEach((a) => {
       const on = a.dataset.nav === navName;
       a.classList.toggle('active', on);
