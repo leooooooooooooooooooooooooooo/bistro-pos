@@ -227,7 +227,26 @@
               ? '<p class="muted" style="text-align:center">有紀錄的日期：' +
                 days.slice(-7).reverse().map((d) => '<button type="button" class="link-btn" data-action="goto" data-d="' + d + '">' + d + '</button>').join('　') +
                 '</p>'
-              : ''));
+              : '')) +
+        auditSection();
+    }
+
+    /** 操作紀錄（防弊）：這個營業日誰做了什麼 */
+    function auditSection() {
+      const list = (st().audit || []).filter((a) => a.businessDate === ui.date).slice().reverse();
+      if (!list.length) return POS.auth.enabled() ? '<section class="panel pad" style="margin-top:16px"><h2>操作紀錄</h2><p class="empty">這天沒有操作紀錄</p></section>' : '';
+      return (
+        '<section class="panel pad" style="margin-top:16px"><h2>操作紀錄（' + list.length + ' 筆）</h2>' +
+        '<div class="table-wrap"><table class="table"><thead><tr><th>時間</th><th>人員</th><th>動作</th><th>內容</th><th>店長授權</th></tr></thead><tbody>' +
+        list
+          .map(
+            (a) =>
+              '<tr' + (/作廢|打折|取消/.test(a.action) ? ' class="audit-warn"' : '') + '><td>' + U.fmtTime(a.at) + '</td><td>' + esc(a.by || '—') + '</td>' +
+              '<td>' + esc(a.action) + '</td><td class="small">' + esc(a.detail) + '</td><td>' + esc(a.approvedBy || '') + '</td></tr>'
+          )
+          .join('') +
+        '</tbody></table></div></section>'
+      );
     }
 
     async function showDetail(orderId) {
@@ -285,6 +304,8 @@
     }
 
     async function voidOrder(o) {
+      const auth = await POS.auth.requireManager('作廢已結帳的單');
+      if (!auth.ok) return;
       const reason = await POS.ui.prompt({
         title: '作廢單號 #' + o.no,
         message: '作廢後這筆 ' + money(o.totals.total) + ' 不再算進營業額（紀錄會保留）。如果已經收款，記得退款給客人。請輸入原因：',
@@ -300,6 +321,7 @@
         POS.ui.toast('作廢失敗：' + err.message, 'error');
         return;
       }
+      POS.auth.log('作廢已結帳的單', o.tableName + '（#' + o.no + '）' + money(o.totals.total) + '｜' + reason, auth.by);
       POS.ui.toast('已作廢單號 #' + o.no, 'ok');
       draw();
     }

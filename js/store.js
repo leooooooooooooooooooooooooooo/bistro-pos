@@ -36,7 +36,7 @@
   function normalize(s) {
     s.schema = SCHEMA;
     s.settings = Object.assign(POS.seed.defaultSettings(), s.settings || {});
-    ['categories', 'items', 'optionGroups', 'areas', 'tables', 'tickets', 'keeps'].forEach((k) => {
+    ['categories', 'items', 'optionGroups', 'areas', 'tables', 'tickets', 'keeps', 'staff', 'audit'].forEach((k) => {
       if (!Array.isArray(s[k])) s[k] = [];
     });
     if (!s.openOrders || typeof s.openOrders !== 'object') s.openOrders = {};
@@ -67,8 +67,17 @@
     const saved = readJSON(STATE_KEY, null);
     if (saved && saved.schema) {
       state = normalize(saved);
-      // 還在示範模式（還沒按「開始正式營業」）而且初始菜單有新版：直接換成新的初始資料
-      if (state.settings.demo && (state.menuVersion || 1) < POS.seed.MENU_VERSION) await installDemo();
+      // 還在示範模式（還沒按「開始正式營業」）而且初始菜單有新版：只換菜單，
+      // 設定、桌位、員工、寄杯卡、訂單都保留
+      if (state.settings.demo && (state.menuVersion || 1) < POS.seed.MENU_VERSION) {
+        const fresh = POS.seed.build(Date.now()).state;
+        if ((state.menuVersion || 1) < 3) state.settings.serviceChargeDefault = true; // 2026-12-13 店長確認收 10% 服務費
+        state.categories = fresh.categories;
+        state.items = fresh.items;
+        state.optionGroups = fresh.optionGroups;
+        state.menuVersion = POS.seed.MENU_VERSION;
+        save();
+      }
     } else {
       await installDemo();
     }

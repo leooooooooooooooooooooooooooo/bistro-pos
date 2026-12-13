@@ -68,6 +68,17 @@ h2 { font-size: 18px; margin: 0 0 12px; }
 }
 .nav-badge[hidden] { display: none; }
 .clock { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.operator-chip {
+  min-height: 40px; padding: 0 14px; border-radius: 999px; white-space: nowrap;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-weight: 700;
+}
+.operator-chip[hidden] { display: none; }
+.pin-dots { font-size: 28px; letter-spacing: 10px; text-align: center; margin: 8px 0 12px; min-height: 40px; }
+.pin-err { color: var(--danger); text-align: center; font-weight: 700; margin: 0 0 10px; }
+.pin-pad .key { height: 60px; }
+.lock-box { max-width: 520px; margin: 60px auto; text-align: center; display: grid; gap: 12px; }
+.lock-icon { font-size: 48px; }
+.table tr.audit-warn td:nth-child(3) { color: var(--warn); font-weight: 700; }
 
 .view-host { height: calc(100vh - 60px); height: calc(100dvh - 60px); overflow: hidden; }
 .view { height: 100%; overflow: auto; padding: 16px 20px 48px; }

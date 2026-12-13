@@ -317,7 +317,11 @@
       });
     }
 
-    function onVoid(lineId) {
+    async function onVoid(lineId) {
+      const o0 = order();
+      if (!o0 || !o0.lines.some((l) => l.id === lineId && l.status === 'sent')) return;
+      const auth = await POS.auth.requireManager('作廢已送出的品項');
+      if (!auth.ok) return;
       const o = order();
       const line = o && o.lines.find((l) => l.id === lineId && l.status === 'sent');
       if (!line) return;
@@ -352,6 +356,7 @@
               }
               const reason = wrap.querySelector('.vr').value.trim();
               mutate((s) => O.voidLine(s, tableId, lineId, vq, reason));
+              POS.auth.log('作廢品項', o.tableName + '（#' + o.no + '）' + line.name + ' ×' + vq + ' ' + money(line.unitPrice * vq) + (reason ? '｜' + reason : ''), auth.by);
               POS.ui.toast('已作廢，並通知' + U.stationName(line.station));
               return undefined;
             },
@@ -486,6 +491,7 @@
         POS.ui.toast('取消失敗：' + err.message, 'error');
         return;
       }
+      POS.auth.log('取消開桌', o.tableName + '（#' + o.no + '）');
       location.hash = '#/tables';
     }
 

@@ -85,6 +85,7 @@
                 history: [{ at: now, change: cups, note: '開卡' + (prefill.orderNo ? '（單號 #' + prefill.orderNo + '）' : '') }],
               });
             });
+            POS.auth.log('開寄杯卡', name + '｜' + title + ' ' + cups + ' 杯' + (prefill.orderNo ? '（單號 #' + prefill.orderNo + '）' : ''));
             POS.ui.toast('已建立 ' + name + ' 的' + title + '（' + cups + ' 杯）', 'ok');
             if (prefill.onDone) prefill.onDone();
             return undefined;
@@ -140,6 +141,7 @@
                 history: [{ at: now, change: 0, note: '寄存（' + wrap.querySelector('.b-amount').value + '）' }],
               });
             });
+            POS.auth.log('寄酒', cust + '｜' + name + '｜' + wrap.querySelector('.b-amount').value);
             POS.ui.toast('已登記 ' + cust + ' 寄存的 ' + name, 'ok');
             if (onDone) onDone();
             return undefined;
@@ -201,6 +203,7 @@
               kk.remaining -= qty;
               kk.history.push({ at: now, change: -qty, note: sentTo ? '兌換（' + sentTo + '，單號 #' + orderNo + '）' : '兌換' });
             });
+            POS.auth.log('寄杯兌換', cur.customerName + '｜' + cur.title + ' ×' + qty + (sentTo ? '｜' + sentTo : '') + '｜剩 ' + left + ' 杯');
             POS.ui.toast('已兌換 ' + qty + ' 杯' + (sentTo ? '，已出單到吧台（' + sentTo + '）' : '') + '，剩 ' + left + ' 杯', 'ok');
             if (onDone) onDone();
             return undefined;
@@ -315,6 +318,9 @@
     }
 
     async function onDelete(id) {
+      if (!findKeep(st(), id)) return;
+      const auth = await POS.auth.requireManager('刪除寄杯卡／寄酒');
+      if (!auth.ok) return;
       const k = findKeep(st(), id);
       if (!k) return;
       const ok = await POS.ui.confirm('刪除 ' + k.customerName + ' 的「' + k.title + '」？' + (k.type === 'cups' && k.remaining > 0 ? '\n還有 ' + k.remaining + ' 杯沒兌換！' : '') + '\n刪除後無法復原。', { danger: true, okLabel: '刪除' });
@@ -322,6 +328,7 @@
       POS.store.commit((s) => {
         s.keeps = s.keeps.filter((x) => x.id !== id);
       });
+      POS.auth.log('刪除' + (k.type === 'cups' ? '寄杯卡' : '寄酒'), k.customerName + '｜' + k.title + (k.type === 'cups' ? '｜剩 ' + k.remaining + ' 杯' : ''), auth.by);
       draw();
     }
 
@@ -335,6 +342,7 @@
         kk.takenAt = Date.now();
         kk.history.push({ at: kk.takenAt, change: 0, note: '取酒' });
       });
+      POS.auth.log('寄酒取酒', k.customerName + '｜' + k.title);
       draw();
     }
 

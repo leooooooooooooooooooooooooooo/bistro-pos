@@ -218,6 +218,9 @@
     }
 
     async function customDiscount() {
+      const auth = await POS.auth.requireManager('打折');
+      if (!auth.ok) return;
+      ui.discountBy = auth.by;
       const kind = await POS.ui.choose({
         title: '自訂折扣',
         options: [
@@ -266,6 +269,18 @@
         finishing = false;
         POS.ui.toast('結帳失敗：' + err.message, 'error');
         return;
+      }
+      POS.auth.log(
+        '結帳',
+        closed.tableName + '（#' + closed.no + '）' + money(closed.totals.total) + '｜' +
+          closed.payments.map((p) => p.method + ' ' + money(p.amount)).join('、')
+      );
+      if (closed.totals.discountAmount) {
+        POS.auth.log(
+          '打折',
+          closed.tableName + '（#' + closed.no + '）' + O.discountLabel(closed.discount) + ' −' + money(closed.totals.discountAmount),
+          ui.discountBy
+        );
       }
       // 這張單有賣寄杯卡（大酒鬼卡、小酒鬼卡）：提醒順便開卡
       const presets = (POS.keeps && POS.keeps.CARD_PRESETS) || [];
@@ -322,8 +337,18 @@
       if (!b || !root.contains(b)) return;
       switch (b.dataset.action) {
         case 'disc':
-          ui.discount = b.dataset.type === 'none' ? { type: 'none', value: 0 } : { type: 'rate', value: Number(b.dataset.v) };
-          draw();
+          if (b.dataset.type === 'none') {
+            ui.discount = { type: 'none', value: 0 };
+            draw();
+          } else {
+            const rate = Number(b.dataset.v);
+            POS.auth.requireManager('打折').then((auth) => {
+              if (!auth.ok) return;
+              ui.discountBy = auth.by;
+              ui.discount = { type: 'rate', value: rate };
+              draw();
+            });
+          }
           break;
         case 'disc-custom': customDiscount(); break;
         case 'service': ui.service = b.checked; draw(); break;

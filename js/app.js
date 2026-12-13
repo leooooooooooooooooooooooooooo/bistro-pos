@@ -106,6 +106,32 @@
     const badge = document.getElementById('ticket-badge');
     badge.hidden = !n;
     badge.textContent = n ? String(n) : '';
+    if (POS.auth) POS.auth.updateChip();
+  }
+
+  // 有設定員工時，「菜單」「設定」要店長才能進（員工可以請店長輸入 PIN 暫時解鎖）
+  const LOCKED_VIEWS = { menu: '菜單管理', settings: '設定' };
+  let unlocked = new Set();
+  document.addEventListener('pos:operator', () => {
+    unlocked = new Set();
+  });
+  function renderLocked(root, name) {
+    root.innerHTML =
+      '<div class="lock-box"><div class="lock-icon" aria-hidden="true">🔒</div><h1>' + LOCKED_VIEWS[name] + '需要店長權限</h1>' +
+      '<p class="muted">目前是 ' + U.esc(POS.auth.current() ? POS.auth.current().name : '未登入') + '。請店長輸入 PIN，或換店長登入。</p>' +
+      '<div class="btn-wrap" style="justify-content:center"><button type="button" class="btn btn-primary btn-lg" data-unlock>店長輸入 PIN</button>' +
+      '<button type="button" class="btn btn-lg" data-switch>換人登入</button></div></div>';
+    root.querySelector('[data-unlock]').addEventListener('click', async () => {
+      const r = await POS.auth.requireManager('進入' + LOCKED_VIEWS[name]);
+      if (!r.ok) return;
+      unlocked.add(name);
+      POS.auth.log('進入' + LOCKED_VIEWS[name], '', r.by);
+      route();
+    });
+    root.querySelector('[data-switch]').addEventListener('click', async () => {
+      await POS.auth.loginDialog(false);
+      route();
+    });
   }
 
   function route() {
@@ -144,7 +170,8 @@
     });
     current = { name, handle: null };
     try {
-      current.handle = POS.views[name].render(root, parts.slice(1)) || null;
+      if (LOCKED_VIEWS[name] && POS.auth.enabled() && !POS.auth.isManager() && !unlocked.has(name)) renderLocked(root, name);
+      else current.handle = POS.views[name].render(root, parts.slice(1)) || null;
     } catch (err) {
       console.error(err);
       root.innerHTML = '<p class="empty big">畫面發生錯誤：' + U.esc(err.message) + '</p>';
@@ -200,6 +227,17 @@
     setInterval(tick, 15000);
     setupServiceWorker();
     requestPersistentStorage();
+    // 員工登入：點上方的人員名字可以換人；有設定員工但還沒登入時，先登入
+    document.getElementById('operator').addEventListener('click', async () => {
+      await POS.auth.loginDialog(false);
+      route();
+    });
+    document.addEventListener('pos:operator', () => POS.auth.updateChip());
+    POS.auth.updateChip();
+    if (POS.auth.enabled() && !POS.auth.current()) {
+      await POS.auth.loginDialog(true);
+      route();
+    }
   }
 
   boot().catch((err) => {

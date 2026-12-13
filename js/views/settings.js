@@ -68,6 +68,7 @@
           : '<p class="empty">還沒有桌位</p>') +
         '<div style="margin-top:12px"><button type="button" class="btn btn-sm" data-action="tb-add">＋ 新增桌位</button>' +
         ' <span class="muted small">桌名、區域、座位數改完會自動儲存</span></div></section>' +
+        staffSection(s) +
         installSection() +
         // 資料與備份
         '<section class="panel pad"><h2>資料與備份</h2>' +
@@ -83,6 +84,158 @@
         '<button type="button" class="btn btn-danger" data-action="demo">恢復初始資料</button></div>' +
         '</div></section></div>';
       fillUsage();
+    }
+
+    /* ---------- 員工與權限 ---------- */
+    function staffSection(s) {
+      const staff = s.staff || [];
+      return (
+        '<section class="panel pad"><h2>員工與權限</h2>' +
+        '<p class="muted small">設定員工後，打開 POS 要先選人員並輸入 PIN；作廢品項、打折、作廢已結帳的單、刪除寄杯卡、進入菜單和設定，都需要店長 PIN。' +
+        '誰做了什麼會記在「報表」的操作紀錄。沒有設定員工時不用登入。</p>' +
+        (staff.length
+          ? '<div class="table-wrap"><table class="table"><thead><tr><th>姓名</th><th>身分</th><th></th></tr></thead><tbody>' +
+            staff
+              .map(
+                (p) =>
+                  '<tr><td>' + esc(p.name) + '</td><td>' + (p.role === 'manager' ? '店長' : '員工') + '</td>' +
+                  '<td class="row-tools"><button type="button" class="btn btn-ghost btn-sm" data-action="staff-pin" data-id="' + esc(p.id) + '">改 PIN</button>' +
+                  '<button type="button" class="icon-btn danger" data-action="staff-del" data-id="' + esc(p.id) + '" aria-label="刪除員工">✕</button></td></tr>'
+              )
+              .join('') +
+            '</tbody></table></div>'
+          : '<p class="empty">還沒有設定員工（目前不用登入）</p>') +
+        '<div style="margin-top:12px"><button type="button" class="btn btn-sm" data-action="staff-add">＋ 新增' + (staff.length ? '員工' : '店長（第一位一定是店長）') + '</button></div></section>'
+      );
+    }
+
+    /** 輸入兩次 PIN；回傳 Promise<PIN 字串|null> */
+    function askPin(title, existing) {
+      return new Promise((resolve) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'form-grid';
+        wrap.innerHTML =
+          '<label class="field"><span>PIN（4～6 位數字）</span><input class="input p1" type="password" inputmode="numeric" maxlength="6" autocomplete="off" autofocus></label>' +
+          '<label class="field"><span>再輸入一次</span><input class="input p2" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>';
+        let result = null;
+        POS.ui.modal({
+          title,
+          body: wrap,
+          actions: [
+            { label: '取消', kind: 'ghost' },
+            {
+              label: '儲存',
+              kind: 'primary',
+              onClick: () => {
+                const p1 = wrap.querySelector('.p1').value.trim();
+                const p2 = wrap.querySelector('.p2').value.trim();
+                if (!/^\d{4,6}$/.test(p1)) {
+                  toast('PIN 要是 4～6 位數字', 'error');
+                  return false;
+                }
+                if (p1 !== p2) {
+                  toast('兩次輸入的 PIN 不一樣', 'error');
+                  return false;
+                }
+                const h = POS.auth.pinHash(p1);
+                if ((st().staff || []).some((x) => x.pinHash === h && x.id !== existing)) {
+                  toast('這個 PIN 已經有人用了，請換一個', 'error');
+                  return false;
+                }
+                result = p1;
+                return undefined;
+              },
+            },
+          ],
+          onClose: () => resolve(result),
+        });
+      });
+    }
+
+    async function addStaff() {
+      const first = !(st().staff || []).length;
+      const wrap = document.createElement('div');
+      wrap.className = 'form-grid';
+      wrap.innerHTML =
+        '<label class="field"><span>姓名</span><input class="input s-name" maxlength="12" autofocus placeholder="例如：小美"></label>' +
+        '<label class="field"><span>身分</span><select class="input s-role"' + (first ? ' disabled' : '') + '>' +
+        '<option value="staff">員工</option><option value="manager"' + (first ? ' selected' : '') + '>店長</option></select></label>' +
+        (first ? '<p class="muted small full">第一位一定是店長。設定好之後，這台裝置會先用店長身分登入。</p>' : '');
+      let data = null;
+      await new Promise((resolve) => {
+        POS.ui.modal({
+          title: first ? '新增店長' : '新增員工',
+          body: wrap,
+          actions: [
+            { label: '取消', kind: 'ghost' },
+            {
+              label: '下一步：設定 PIN',
+              kind: 'primary',
+              onClick: () => {
+                const name = wrap.querySelector('.s-name').value.trim();
+                if (!name) {
+                  toast('請輸入姓名', 'error');
+                  return false;
+                }
+                data = { name, role: first ? 'manager' : wrap.querySelector('.s-role').value };
+                return undefined;
+              },
+            },
+          ],
+          onClose: resolve,
+        });
+      });
+      if (!data) return;
+      const pin = await askPin('設定 ' + data.name + ' 的 PIN');
+      if (!pin) return;
+      const person = { id: U.uid('st'), name: data.name, role: data.role, pinHash: POS.auth.pinHash(pin) };
+      POS.store.commit((s) => {
+        s.staff.push(person);
+      });
+      if (first) POS.auth.setCurrent(person);
+      POS.auth.log('新增' + (data.role === 'manager' ? '店長' : '員工'), data.name);
+      toast('已新增 ' + data.name + (first ? '，之後打開 POS 要先登入' : ''), 'ok');
+      draw();
+    }
+
+    async function changePin(id) {
+      const p = (st().staff || []).find((x) => x.id === id);
+      if (!p) return;
+      const pin = await askPin('修改 ' + p.name + ' 的 PIN', id);
+      if (!pin) return;
+      POS.store.commit((s) => {
+        const t = s.staff.find((x) => x.id === id);
+        if (t) t.pinHash = POS.auth.pinHash(pin);
+      });
+      POS.auth.log('修改 PIN', p.name);
+      toast('已修改 ' + p.name + ' 的 PIN', 'ok');
+    }
+
+    async function deleteStaff(id) {
+      const staff = st().staff || [];
+      const p = staff.find((x) => x.id === id);
+      if (!p) return;
+      const managers = staff.filter((x) => x.role === 'manager');
+      if (p.role === 'manager' && managers.length === 1 && staff.length > 1) {
+        toast('還有其他員工時，至少要留一位店長', 'error');
+        return;
+      }
+      const last = staff.length === 1;
+      const ok = await POS.ui.confirm(
+        '刪除「' + p.name + '」？' + (last ? '\n刪除後就沒有員工了，POS 會變回不用登入。' : ''),
+        { danger: true, okLabel: '刪除' }
+      );
+      if (!ok) return;
+      POS.auth.log('刪除員工', p.name);
+      POS.store.commit((s) => {
+        s.staff = s.staff.filter((x) => x.id !== id);
+      });
+      if (POS.auth.current() === null) POS.auth.setCurrent(null);
+      draw();
+      if (POS.auth.enabled() && !POS.auth.current()) {
+        await POS.auth.loginDialog(true);
+        draw();
+      }
     }
 
     /** 非同步填入：結帳紀錄天數、使用空間 */
@@ -358,6 +511,7 @@
           toast(err.message, 'error');
           return;
         }
+        POS.auth.log('還原備份', file.name);
         toast('還原完成', 'ok');
         location.hash = '#/tables';
       };
@@ -384,6 +538,7 @@
         toast('清除失敗：' + err.message, 'error');
         return;
       }
+      POS.auth.log('開始正式營業', '清除示範訂單與報表紀錄');
       toast('已清除，可以開始營業了', 'ok');
       location.hash = '#/tables';
     }
@@ -429,6 +584,9 @@
         case 'fresh': startFresh(); break;
         case 'demo': resetDemo(); break;
         case 'install': install(); break;
+        case 'staff-add': addStaff(); break;
+        case 'staff-pin': changePin(id); break;
+        case 'staff-del': deleteStaff(id); break;
         default: break;
       }
     });
