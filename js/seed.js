@@ -9,7 +9,7 @@
   'use strict';
   const POS = window.POS;
   const U = POS.util;
-  const MENU_VERSION = 2;
+  const MENU_VERSION = 3;
 
   function defaultSettings() {
     return {
@@ -100,10 +100,11 @@
     cat('cat_venue', '包場・場地');
 
     // item(id, 分類, 品名, 價格, 出單區 kitchen／bar／none, 選項群組, 售完)
+    // 「不出單」的品項（禮盒、茶葉、寄杯卷、課程、場地、紅酒袋）都不收服務費
     const item = (id, categoryId, name, price, station, groups, soldOut) =>
       s.items.push({
         id, categoryId, name, price, station: station || 'kitchen', optionGroupIds: groups || [], soldOut: !!soldOut,
-        sort: s.items.filter((i) => i.categoryId === categoryId).length,
+        noService: station === 'none', sort: s.items.filter((i) => i.categoryId === categoryId).length,
       });
     const MAIN_OPTS = ['og_texture', 'og_spicy', 'og_addon', 'og_drink_addon', 'og_sugar', 'og_ice'];
     const TEA_OPTS = ['og_sugar', 'og_ice'];

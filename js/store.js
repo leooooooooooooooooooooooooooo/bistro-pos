@@ -36,7 +36,7 @@
   function normalize(s) {
     s.schema = SCHEMA;
     s.settings = Object.assign(POS.seed.defaultSettings(), s.settings || {});
-    ['categories', 'items', 'optionGroups', 'areas', 'tables', 'tickets'].forEach((k) => {
+    ['categories', 'items', 'optionGroups', 'areas', 'tables', 'tickets', 'keeps'].forEach((k) => {
       if (!Array.isArray(s[k])) s[k] = [];
     });
     if (!s.openOrders || typeof s.openOrders !== 'object') s.openOrders = {};
@@ -45,6 +45,7 @@
       if (!Array.isArray(i.optionGroupIds)) i.optionGroupIds = [];
       i.station = ['kitchen', 'bar', 'none'].indexOf(i.station) >= 0 ? i.station : 'kitchen';
       i.price = Math.round(Number(i.price) || 0);
+      i.noService = !!i.noService;
     });
     s.optionGroups.forEach((g) => {
       if (!Array.isArray(g.choices)) g.choices = [];

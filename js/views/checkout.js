@@ -134,7 +134,9 @@
           ? '<div class="sum-row discount"><span>折扣（' + esc(O.discountLabel(ui.discount)) + '）</span><span>−' + money(t.discountAmount) + '</span></div>'
           : '') +
         '<div class="sum-row"><label class="switch"><input type="checkbox" data-action="service"' + (ui.service ? ' checked' : '') + '>' +
-        '<span>服務費 ' + set.serviceChargeRate + '%</span></label><span>' + money(t.serviceAmount) + '</span></div>' +
+        '<span>服務費 ' + set.serviceChargeRate + '%' +
+        (t.noServiceAmount ? ' <small class="muted">（' + money(t.noServiceAmount) + ' 的禮盒、寄杯卷等不收）</small>' : '') +
+        '</span></label><span>' + money(t.serviceAmount) + '</span></div>' +
         '<div class="sum-row grand"><span>應收</span><b>' + money(t.total) + '</b></div>' +
         '</div></section>' +
         '<section class="panel pay-panel" aria-label="收款">' +
@@ -265,24 +267,41 @@
         POS.ui.toast('結帳失敗：' + err.message, 'error');
         return;
       }
+      // 這張單有賣寄杯卡（大酒鬼卡、小酒鬼卡）：提醒順便開卡
+      const presets = (POS.keeps && POS.keeps.CARD_PRESETS) || [];
+      const cardLines = closed.lines.filter((l) => l.status !== 'void' && presets.some((p) => p.itemId === l.itemId));
+      const cardCount = O.qtyOf(cardLines);
+      const actions = [
+        {
+          label: '列印收據',
+          kind: 'ghost',
+          onClick: () => {
+            POS.print.receipt(closed);
+            return false;
+          },
+        },
+        { label: '回桌位', kind: 'primary' },
+      ];
+      if (cardCount) {
+        actions.splice(1, 0, {
+          label: '開寄杯卡',
+          kind: '',
+          onClick: () => {
+            POS.keeps.newCardDialog({ itemId: cardLines[0].itemId, orderNo: closed.no });
+            return false;
+          },
+        });
+      }
       POS.ui.modal({
         title: '結帳完成',
         persistent: true,
         body:
           '<div class="done-box"><div class="done-amt">' + money(closed.totals.total) + '</div>' +
           (closed.change ? '<div class="done-change">找零 <b>' + money(closed.change) + '</b></div>' : '') +
-          '<p class="muted">單號 #' + closed.no + ' · ' + esc(closed.tableName) + ' 已清桌</p></div>',
-        actions: [
-          {
-            label: '列印收據',
-            kind: 'ghost',
-            onClick: () => {
-              POS.print.receipt(closed);
-              return false;
-            },
-          },
-          { label: '回桌位', kind: 'primary' },
-        ],
+          '<p class="muted">單號 #' + closed.no + ' · ' + esc(closed.tableName) + ' 已清桌</p>' +
+          (cardCount ? '<p class="note-box">這張單有 ' + cardCount + ' 張寄杯卡，按「開寄杯卡」登記客人（每張卡按一次）。</p>' : '') +
+          '</div>',
+        actions,
         onClose: () => {
           location.hash = '#/tables';
         },

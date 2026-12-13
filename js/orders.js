@@ -93,6 +93,7 @@
       categoryId: item.categoryId,
       station: STATIONS.indexOf(item.station) >= 0 ? item.station : 'kitchen',
       basePrice: item.price,
+      noService: !!item.noService,
       unitPrice: unitPriceOf(item.price, options),
       qty,
       options,
@@ -161,19 +162,26 @@
     return counts;
   }
 
-  /** 送單：依「廚房／吧台」分開出單（附餐飲料自動出到吧台，「不出單」的品項只記錄），回傳各區數量 */
-  function sendPending(s, tableId, ts) {
+  /** 只送出指定的幾行（例如寄杯兌換），回傳各區數量 */
+  function sendLines(s, tableId, lineIds, ts) {
     ts = ts || Date.now();
     const o = requireOrder(s, tableId);
-    const pend = pendingLines(o);
-    if (!pend.length) return null;
+    const ids = new Set(lineIds);
+    const lines = o.lines.filter((l) => l.status === 'pending' && ids.has(l.id));
+    if (!lines.length) return null;
     const entries = [];
-    pend.forEach((l) => {
+    lines.forEach((l) => {
       l.status = 'sent';
       l.sentAt = ts;
       ticketEntries(l).forEach((e) => entries.push(e));
     });
     return pushTickets(s, o, 'order', ts, entries);
+  }
+
+  /** 送單：依「廚房／吧台」分開出單（附餐飲料自動出到吧台，「不出單」的品項只記錄），回傳各區數量 */
+  function sendPending(s, tableId, ts) {
+    const o = requireOrder(s, tableId);
+    return sendLines(s, tableId, pendingLines(o).map((l) => l.id), ts);
   }
 
   /** 作廢已送出的品項（可只作廢部分數量），並通知廚房／吧台 */
@@ -235,10 +243,12 @@
     return dst;
   }
 
-  /** 計價：小計 → 折扣 → 服務費（以折扣後金額計算），全部四捨五入到元 */
+  /** 計價：小計 → 折扣 → 服務費（以折扣後金額計算；「不收服務費」的品項不算），全部四捨五入到元 */
   function calcTotals(o, opts) {
     opts = opts || {};
-    const subtotal = activeLines(o).reduce((n, l) => n + l.unitPrice * l.qty, 0);
+    const lines = activeLines(o);
+    const subtotal = lines.reduce((n, l) => n + l.unitPrice * l.qty, 0);
+    const eligible = lines.filter((l) => !l.noService).reduce((n, l) => n + l.unitPrice * l.qty, 0);
     const d = opts.discount || { type: 'none' };
     let discountAmount = 0;
     if (d.type === 'amount') discountAmount = Math.min(subtotal, Math.max(0, Math.round(Number(d.value) || 0)));
@@ -247,8 +257,10 @@
       discountAmount = Math.round((subtotal * (100 - rate)) / 100);
     }
     const base = subtotal - discountAmount;
-    const serviceAmount = opts.serviceCharge ? Math.round((base * (Number(opts.serviceRate) || 0)) / 100) : 0;
-    return { subtotal, discountAmount, serviceAmount, total: base + serviceAmount };
+    // 折扣依比例分攤後，只對要收服務費的品項計算服務費
+    const serviceBase = subtotal ? eligible - (discountAmount * eligible) / subtotal : 0;
+    const serviceAmount = opts.serviceCharge ? Math.round((serviceBase * (Number(opts.serviceRate) || 0)) / 100) : 0;
+    return { subtotal, discountAmount, serviceAmount, total: base + serviceAmount, noServiceAmount: subtotal - eligible };
   }
 
   /** 折數顯示：90 → 9折、85 → 85折 */
@@ -295,7 +307,7 @@
 
   POS.orders = {
     STATIONS, getTable, getItem, getGroup, itemGroups, activeLines, pendingLines, sentLines, qtyOf, optionText,
-    optionFrom, makeOptions, ticketEntries, openTable, addLine, updatePendingLine, changeQty, dropPending, sendPending, voidLine,
+    optionFrom, makeOptions, ticketEntries, sendLines, openTable, addLine, updatePendingLine, changeQty, dropPending, sendPending, voidLine,
     moveTable, mergeTable, calcTotals, rateLabel, discountLabel, buildClosedOrder,
   };
 })();

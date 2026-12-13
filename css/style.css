@@ -345,6 +345,22 @@ select.input { padding-right: 8px; }
 .ticket .btn-danger { color: #b3261e; border-color: #b3261e; }
 .section-title { margin: 28px 0 12px; color: var(--muted); font-size: 16px; }
 
+/* ---------- 寄杯・寄酒 ---------- */
+.keep-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+.keep-toolbar .keep-search { max-width: 360px; }
+.keep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; align-items: start; }
+.keep-card { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
+.keep-card header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.keep-card .tag { background: var(--panel-3); color: var(--text); }
+.keep-name { font-size: 20px; font-weight: 800; }
+.keep-big { font-size: 18px; font-weight: 700; }
+.keep-big b { font-size: 28px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.keep-bar { height: 8px; border-radius: 4px; background: var(--panel-3); overflow: hidden; }
+.keep-bar > div { height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; }
+.keep-card.is-done { opacity: 0.6; }
+.keep-card.is-expired { border-color: var(--danger); }
+.done-box .note-box { margin-top: 12px; text-align: left; }
+
 /* ---------- 菜單管理 ---------- */
 .menu-admin { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
 .cat-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }

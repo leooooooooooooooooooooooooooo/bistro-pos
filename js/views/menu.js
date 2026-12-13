@@ -199,8 +199,13 @@
           : '<span class="muted">還沒有選項群組，可以到「加點選項」分頁新增</span>') +
         '</div></fieldset>' +
         '<label class="check full"><input type="checkbox" class="f-soldout"' + (it && it.soldOut ? ' checked' : '') + '> 目前售完（點單畫面會變灰、不能點）</label>' +
+        '<label class="check full"><input type="checkbox" class="f-noservice"' + (it && it.noService ? ' checked' : '') + '> 不收服務費（禮盒、寄杯卷、課程等）</label>' +
         '</div>';
       wrap.querySelector('.f-station').value = it ? it.station : guess;
+      // 新增品項時，選「不出單」通常也不收服務費，幫忙勾起來
+      wrap.querySelector('.f-station').addEventListener('change', (e) => {
+        if (!it && e.target.value === 'none') wrap.querySelector('.f-noservice').checked = true;
+      });
       POS.ui.modal({
         title: it ? '編輯品項' : '新增品項',
         body: wrap,
@@ -229,6 +234,7 @@
                 station: POS.orders.STATIONS.indexOf(wrap.querySelector('.f-station').value) >= 0 ? wrap.querySelector('.f-station').value : 'kitchen',
                 optionGroupIds: Array.from(wrap.querySelectorAll('.f-group:checked')).map((x) => x.value),
                 soldOut: wrap.querySelector('.f-soldout').checked,
+                noService: wrap.querySelector('.f-noservice').checked,
               };
               POS.store.commit((s2) => {
                 const target = it ? s2.items.find((i) => i.id === it.id) : null;
