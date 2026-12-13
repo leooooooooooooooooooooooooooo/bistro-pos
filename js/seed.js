@@ -4,14 +4,34 @@
    - 「飲料加購」「套餐飲料」送單時會另外出一張吧台單（role: 'drink'）；甜度、冰塊跟著飲料走（role: 'drinkMod'）
    - 套餐的主餐、副餐、沙拉是「套餐內容」（role: 'course'），四人套餐另有固定內容（courses，照線上點餐頁的說明），
      出單時每一道分開列，廚房做好一道標一道
+   - 餐點照片照線上點餐頁的照片（2026-12-13 下載，51 張），放在 photos/，檔名用品項 id；兩種寄杯卷共用一張
    - 桌位還不知道實際配置，先依菜單上「1F 最多 28 人、2F 包廂最多 16 人」暫定，請到「設定」改
    - 示範訂單只是讓你試用，按「設定 → 開始正式營業」就會清掉（菜單和桌位會留著）
-   - MENU_VERSION：初始菜單改版時加一；還在示範模式的裝置打開時會自動換成新的初始資料 */
+   - MENU_VERSION：初始菜單改版時加一；還在示範模式的裝置打開時會自動換成新的初始資料
+   - PHOTO_SEED：內建照片改版時加一；已經開始正式營業的裝置，會幫「從來沒設過照片」的同 id 品項補上照片 */
 (function () {
   'use strict';
   const POS = window.POS;
   const U = POS.util;
-  const MENU_VERSION = 4;
+  const MENU_VERSION = 5;
+  const PHOTO_SEED = 1;
+
+  // 品項 id → 內建照片
+  const PHOTOS = {};
+  [
+    'it_set2', 'it_bolo', 'it_pesto', 'it_miso_pasta', 'it_shrimp_pasta', 'it_shrimp_pasta_2xl', 'it_duck_pasta',
+    'it_salmon_pasta', 'it_aop', 'it_clam_pasta', 'it_wagyu_pasta', 'it_vegpasta', 'it_chicken_risotto',
+    'it_scallop_risotto', 'it_truffle_risotto', 'it_lamb_risotto', 'it_seafood_risotto', 'it_duck', 'it_miso_prawn',
+    'it_fish', 'it_shortrib', 'it_ribeye', 'it_popcorn', 'it_truffle_fries', 'it_wings', 'it_mozz', 'it_oyster',
+    'it_surf_platter', 'it_caesar', 'it_ham_salad', 'it_salmon_salad', 'it_fiery_prawn', 'it_fiery_chicken',
+    'it_beer_rye', 'it_beer_barley', 'it_beer_wheat', 'it_beer_spirulina', 'it_lifenum_2', 'it_lifenum_5',
+    'it_lifenum_6', 'it_lifenum_7', 'it_lifenum_8', 'it_wine_lederer_cs', 'it_wine_lederer_m', 'it_wine_zdrep',
+    'it_wine_lederer_set', 'it_toast', 'it_tiramisu', 'it_crepe', 'it_strawberry_cake',
+  ].forEach((id) => {
+    PHOTOS[id] = 'photos/' + id + '.webp';
+  });
+  PHOTOS.it_card_big = 'photos/beer_card.webp';
+  PHOTOS.it_card_small = 'photos/beer_card.webp';
 
   function defaultSettings() {
     return {
@@ -22,6 +42,7 @@
       diningLimitMinutes: 120,
       paymentMethods: ['現金', '信用卡', 'LINE Pay', '街口支付'],
       quickNotes: ['不要辣', '不要香菜', '醬另外放', '先上', '晚點上', '飲料先上', '飲料餐後上', '分盤'],
+      showPhotos: true, // 點單畫面的品項顯示照片
       demo: true,
     };
   }
@@ -304,6 +325,10 @@
     item('it_private_diff', 'cat_venue', '包場差額', 2400, N);
     item('it_corkage', 'cat_venue', '開瓶費', 500, N);
     item('it_venue_rent', 'cat_venue', '場地租借', 2625, N);
+
+    s.items.forEach((i) => {
+      i.photo = PHOTOS[i.id] || '';
+    });
   }
 
   function buildTables(s) {
@@ -442,8 +467,8 @@
   function build(now) {
     now = now || Date.now();
     const s = {
-      schema: 1, menuVersion: MENU_VERSION, settings: defaultSettings(), categories: [], items: [], optionGroups: [],
-      areas: [], tables: [], openOrders: {}, tickets: [], counters: {},
+      schema: 1, menuVersion: MENU_VERSION, photoSeed: PHOTO_SEED, settings: defaultSettings(), categories: [], items: [],
+      optionGroups: [], areas: [], tables: [], openOrders: {}, tickets: [], counters: {},
     };
     buildMenu(s);
     buildTables(s);
@@ -454,5 +479,5 @@
     return { state: s, history };
   }
 
-  POS.seed = { defaultSettings, build, MENU_VERSION };
+  POS.seed = { defaultSettings, build, MENU_VERSION, PHOTOS, PHOTO_SEED };
 })();

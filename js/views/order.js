@@ -146,7 +146,9 @@
       '<div class="order-layout">' +
       '<section class="menu-pane" aria-label="菜單">' +
       '<div class="menu-toolbar"><a class="btn btn-ghost" href="#/tables">← 桌位</a>' +
-      '<input class="input search" type="search" placeholder="搜尋品項…" aria-label="搜尋品項" autocomplete="off"></div>' +
+      '<input class="input search" type="search" placeholder="搜尋品項…" aria-label="搜尋品項" autocomplete="off">' +
+      '<label class="check photo-toggle"><input type="checkbox" class="f-photos"' +
+      (st().settings.showPhotos !== false ? ' checked' : '') + '> 照片</label></div>' +
       '<nav class="cat-tabs" aria-label="分類"></nav>' +
       '<div class="item-grid"></div></section>' +
       '<aside class="bill-pane" aria-label="這桌的點單"></aside></div>';
@@ -182,12 +184,17 @@
       if (o) O.activeLines(o).forEach((l) => {
         counts[l.itemId] = (counts[l.itemId] || 0) + l.qty;
       });
+      // 這一頁有照片時，每張卡片一樣高、品名價格靠下；照片在上方淡出到卡片底色，沒照片的卡片維持素色
+      const photos = s.settings.showPhotos !== false && items.some((i) => i.photo);
+      gridEl.classList.toggle('has-photos', photos);
+      root.querySelector('.f-photos').checked = s.settings.showPhotos !== false;
       gridEl.innerHTML = items.length
         ? items
             .map(
               (i) =>
-                '<button type="button" class="item-btn' + (i.soldOut ? ' is-soldout' : '') + '" data-action="add" data-id="' + esc(i.id) + '"' +
-                (i.soldOut ? ' disabled' : '') + '>' +
+                '<button type="button" class="item-btn' + (i.soldOut ? ' is-soldout' : '') + (photos && i.photo ? ' has-photo' : '') +
+                '" data-action="add" data-id="' + esc(i.id) + '"' + (i.soldOut ? ' disabled' : '') + '>' +
+                (photos && i.photo ? '<span class="i-photo" aria-hidden="true">' + POS.photos.img(i.photo, '', true) + '</span>' : '') +
                 '<span class="i-name">' + esc(i.name) + '</span>' +
                 '<span class="i-price">' + money(i.price) + (i.optionGroupIds.length ? '<span class="i-opt">選項</span>' : '') + '</span>' +
                 (i.soldOut ? '<span class="i-flag">售完</span>' : counts[i.id] ? '<span class="i-count">' + counts[i.id] + '</span>' : '') +
@@ -577,6 +584,14 @@
     searchEl.addEventListener('input', () => {
       ui.search = searchEl.value;
       drawCats();
+      drawItems();
+    });
+    // 品項要不要顯示照片（記在這台裝置的設定）
+    root.querySelector('.f-photos').addEventListener('change', (e) => {
+      const on = e.target.checked;
+      POS.store.commit((s) => {
+        s.settings.showPhotos = on;
+      });
       drawItems();
     });
 

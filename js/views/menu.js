@@ -1,4 +1,4 @@
-/* 菜單管理：分類、品項（價格、出單區、加點選項、售完）、加點選項群組 */
+/* 菜單管理：分類、品項（照片、價格、出單區、加點選項、售完）、加點選項群組 */
 (function () {
   'use strict';
   const POS = window.POS;
@@ -56,7 +56,9 @@
               .map(
                 (it, i) =>
                   '<tr class="' + (it.soldOut ? 'is-soldout' : '') + '">' +
-                  '<td>' + esc(it.name) + '</td><td class="num">' + money(it.price) + '</td>' +
+                  '<td><div class="m-item">' +
+                  (it.photo ? POS.photos.img(it.photo, 'm-thumb', true) : '<span class="m-thumb m-none" aria-hidden="true"></span>') +
+                  '<span>' + esc(it.name) + '</span></div></td><td class="num">' + money(it.price) + '</td>' +
                   '<td>' + U.stationName(it.station) + '</td>' +
                   '<td class="small muted">' + esc(it.optionGroupIds.map(groupName).filter(Boolean).join('、') || '—') + '</td>' +
                   '<td><label class="switch"><input type="checkbox" data-action="soldout" data-id="' + esc(it.id) + '"' + (it.soldOut ? ' checked' : '') + '>' +
@@ -185,9 +187,22 @@
       const catId = it ? it.categoryId : ui.cat;
       const same = s.items.filter((i) => i.categoryId === catId);
       const guess = same.length && same.filter((i) => i.station === 'bar').length * 2 > same.length ? 'bar' : 'kitchen';
+      // 照片：pending 是剛拍／選好的新照片，按「儲存」才存進裝置；seedPhoto 是線上點餐頁的原本照片
+      const seedPhoto = it ? POS.seed.PHOTOS[it.id] || '' : '';
+      let photo = it ? it.photo || '' : '';
+      let pending = null;
+      let busy = false;
+      let saving = false;
       const wrap = document.createElement('div');
       wrap.innerHTML =
         '<div class="form-grid">' +
+        '<div class="field full"><span>照片（點單畫面會顯示；之後客人掃碼點餐也會用到）</span>' +
+        '<div class="photo-edit"><div class="photo-preview"></div><div class="photo-acts"><div class="btn-wrap">' +
+        '<button type="button" class="btn btn-sm" data-photo-act="pick"></button>' +
+        '<button type="button" class="btn btn-sm btn-ghost" data-photo-act="remove">移除照片</button>' +
+        '<button type="button" class="btn btn-sm btn-ghost" data-photo-act="restore">用回原本的照片</button></div>' +
+        '<input type="file" accept="image/*" class="f-photo-file" hidden>' +
+        '<p class="muted small photo-note"></p></div></div></div>' +
         '<label class="field"><span>品名</span><input class="input f-name" maxlength="30" placeholder="例如：松露薯條" value="' + esc(it ? it.name : '') + '"' + (it ? '' : ' autofocus') + '></label>' +
         '<label class="field"><span>價格（元）</span><input class="input f-price" type="number" min="0" step="1" inputmode="numeric" value="' + (it ? it.price : '') + '"></label>' +
         '<label class="field"><span>分類</span><select class="input f-cat">' +
@@ -217,16 +232,71 @@
       wrap.querySelector('.f-station').addEventListener('change', (e) => {
         if (!it && e.target.value === 'none') wrap.querySelector('.f-noservice').checked = true;
       });
+
+      function drawPhoto() {
+        const has = !!(pending || photo);
+        wrap.querySelector('.photo-preview').innerHTML = pending
+          ? '<img alt="" src="' + esc(pending.url) + '">'
+          : photo
+            ? POS.photos.img(photo, '')
+            : '<span class="muted small">還沒有照片</span>';
+        wrap.querySelector('[data-photo-act="pick"]').textContent = has ? '換照片' : '拍照／選照片';
+        wrap.querySelector('[data-photo-act="remove"]').hidden = !has;
+        wrap.querySelector('[data-photo-act="restore"]').hidden = !seedPhoto || (!pending && photo === seedPhoto);
+        wrap.querySelector('.photo-note').textContent = pending
+          ? '新照片，按「儲存」才會換上。'
+          : POS.photos.isLocal(photo)
+            ? '這張是自己拍或上傳的，存在這台裝置上（下載備份時會一起帶走）。'
+            : photo
+              ? '這張是線上點餐頁上的照片。'
+              : POS.photos.canStore
+                ? '用平板或手機可以直接拍照，也可以選相簿裡的照片。'
+                : '現在是雙擊檔案打開的，不能存照片；請用網址打開 POS 再上傳。';
+      }
+      const fileEl = wrap.querySelector('.f-photo-file');
+      wrap.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-photo-act]');
+        if (!b || busy) return;
+        const act = b.dataset.photoAct;
+        if (act === 'pick') {
+          fileEl.click();
+          return;
+        }
+        POS.photos.discard(pending);
+        pending = null;
+        photo = act === 'restore' ? seedPhoto : '';
+        drawPhoto();
+      });
+      fileEl.addEventListener('change', async () => {
+        const file = fileEl.files && fileEl.files[0];
+        fileEl.value = '';
+        if (!file) return;
+        busy = true;
+        wrap.querySelector('.photo-note').textContent = '照片處理中…';
+        try {
+          const p = await POS.photos.prepare(file);
+          POS.photos.discard(pending);
+          pending = p;
+        } catch (err) {
+          POS.ui.toast(err.message, 'error');
+        }
+        busy = false;
+        drawPhoto();
+      });
+      drawPhoto();
+
       POS.ui.modal({
         title: it ? '編輯品項' : '新增品項',
         body: wrap,
         size: 'md',
+        onClose: () => POS.photos.discard(pending),
         actions: [
           { label: '取消', kind: 'ghost' },
           {
             label: '儲存',
             kind: 'primary',
-            onClick: () => {
+            onClick: (api) => {
+              if (busy || saving) return false;
               const name = wrap.querySelector('.f-name').value.trim();
               const priceRaw = wrap.querySelector('.f-price').value.trim();
               const price = Number(priceRaw);
@@ -248,20 +318,40 @@
                 noService: wrap.querySelector('.f-noservice').checked,
                 courses: wrap.querySelector('.f-courses').value.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 20),
               };
-              POS.store.commit((s2) => {
-                const target = it ? s2.items.find((i) => i.id === it.id) : null;
-                const nextSort = maxSort(s2.items.filter((i) => i.categoryId === data.categoryId)) + 1;
-                if (target) {
-                  if (target.categoryId !== data.categoryId) target.sort = nextSort;
-                  Object.assign(target, data);
-                } else {
-                  s2.items.push(Object.assign({ id: U.uid('it'), sort: nextSort }, data));
+              const finish = (photoRef) => {
+                data.photo = photoRef;
+                POS.store.commit((s2) => {
+                  const target = it ? s2.items.find((i) => i.id === it.id) : null;
+                  const nextSort = maxSort(s2.items.filter((i) => i.categoryId === data.categoryId)) + 1;
+                  if (target) {
+                    if (target.categoryId !== data.categoryId) target.sort = nextSort;
+                    Object.assign(target, data);
+                  } else {
+                    s2.items.push(Object.assign({ id: U.uid('it'), sort: nextSort }, data));
+                  }
+                });
+                ui.cat = data.categoryId;
+                POS.ui.toast((it ? '已更新「' : '已新增「') + name + '」', 'ok');
+                draw();
+              };
+              if (!pending) {
+                finish(photo);
+                return undefined;
+              }
+              // 有新照片：先存進裝置，存好才更新品項
+              saving = true;
+              POS.photos.store(pending).then(
+                (ref) => {
+                  pending = null;
+                  finish(ref);
+                  api.close();
+                },
+                (err) => {
+                  saving = false;
+                  POS.ui.toast('照片存不起來：' + err.message, 'error');
                 }
-              });
-              ui.cat = data.categoryId;
-              POS.ui.toast((it ? '已更新「' : '已新增「') + name + '」', 'ok');
-              draw();
-              return undefined;
+              );
+              return false;
             },
           },
         ],

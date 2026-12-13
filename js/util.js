@@ -4,7 +4,7 @@
   const POS = (window.POS = window.POS || {});
   POS.views = POS.views || {};
   /** 版號：修改 POS 檔案時要和 sw.js 的 VERSION 一起改 */
-  POS.VERSION = '0.9.0';
+  POS.VERSION = '0.10.0';
 
   const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   /** 放進 HTML 前一律跳脫，避免品名等文字破壞畫面 */

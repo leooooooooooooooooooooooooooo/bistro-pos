@@ -201,7 +201,7 @@
       return;
     }
     viewEl.innerHTML = '<p class="empty big">載入中…</p>';
-    await POS.history.open();
+    await Promise.all([POS.history.open(), POS.photos.open()]);
     await POS.store.load();
     await POS.history.reloadToday();
     POS.store.subscribe((source) => {
@@ -227,6 +227,11 @@
     setInterval(tick, 15000);
     setupServiceWorker();
     requestPersistentStorage();
+    // 開好之後再慢慢做：把餐點照片存到裝置上（斷網也看得到）、清掉沒在用的自拍照片
+    setTimeout(() => {
+      POS.photos.warm(POS.store.state.items);
+      POS.photos.gc(POS.store.state.items).catch((e) => console.warn('清理照片失敗', e));
+    }, 4000);
     // 員工登入：點上方的人員名字可以換人；有設定員工但還沒登入時，先登入
     document.getElementById('operator').addEventListener('click', async () => {
       await POS.auth.loginDialog(false);

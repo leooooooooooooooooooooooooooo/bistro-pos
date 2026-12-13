@@ -41,7 +41,15 @@
     });
     if (!s.openOrders || typeof s.openOrders !== 'object') s.openOrders = {};
     if (!s.counters || typeof s.counters !== 'object') s.counters = {};
+    // 餐點照片：v0.10 以前的資料（包括已經開始正式營業的裝置）補上內建照片；店長自己移除的照片（空字串）不會再補回來
+    if ((Number(s.photoSeed) || 0) < POS.seed.PHOTO_SEED) {
+      s.items.forEach((i) => {
+        if (i && i.photo === undefined && POS.seed.PHOTOS[i.id]) i.photo = POS.seed.PHOTOS[i.id];
+      });
+      s.photoSeed = POS.seed.PHOTO_SEED;
+    }
     s.items.forEach((i) => {
+      i.photo = POS.photos.clean(i.photo);
       if (!Array.isArray(i.optionGroupIds)) i.optionGroupIds = [];
       i.station = ['kitchen', 'bar', 'none'].indexOf(i.station) >= 0 ? i.station : 'kitchen';
       i.price = Math.round(Number(i.price) || 0);
@@ -102,6 +110,8 @@
   async function installDemo() {
     clearStateKeys();
     await POS.history.clearAll();
+    // 菜單換回初始的，自己上傳的照片也就沒人用了
+    await POS.photos.clearLocal().catch((e) => console.warn('清除照片失敗', e));
     const demo = POS.seed.build(Date.now());
     state = normalize(demo.state);
     save();
@@ -210,7 +220,10 @@
   }
 
   async function exportAll() {
-    return { app: 'bistro-pos', schema: SCHEMA, exportedAt: new Date().toISOString(), state, days: await POS.history.exportDays() };
+    return {
+      app: 'bistro-pos', schema: SCHEMA, exportedAt: new Date().toISOString(), state, days: await POS.history.exportDays(),
+      photos: await POS.photos.exportLocal(state.items), // 自己拍／上傳的照片（內建照片不用備份）
+    };
   }
 
   async function importAll(data) {
@@ -230,6 +243,11 @@
     save();
     await POS.history.putMany(orders);
     await POS.history.reloadToday();
+    try {
+      await POS.photos.importLocal(data.photos);
+    } catch (e) {
+      console.warn('備份檔的照片還原失敗', e);
+    }
     emit('local');
   }
 

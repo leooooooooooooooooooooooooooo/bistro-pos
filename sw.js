@@ -1,14 +1,18 @@
 /* 離線功能（Service Worker）：把 POS 的檔案存在平板／手機上，沒有網路也能打開。
    注意：每次修改 POS 的檔案，都要把 VERSION 改成新版號（和 js/util.js 的 POS.VERSION 一樣），
-   新增檔案時也要加進 FILES，裝置才會收到更新。 */
-const VERSION = '0.9.0';
+   新增檔案時也要加進 FILES，裝置才會收到更新。
+   餐點照片（photos/）另外放在 PHOTO_CACHE，不跟著版號清掉；照片檔不要直接覆蓋，要換就用新檔名。 */
+const VERSION = '0.10.0';
 const CACHE = 'bistro-pos-' + VERSION;
+const PHOTO_CACHE = 'bistro-photos-v1'; // 和 js/photos.js 的 CACHE 一樣
+const PHOTO_PATH = new URL('./photos/', self.location).pathname;
 const FILES = [
   './',
   './index.html',
   './manifest.json',
   './css/style.css',
   './js/util.js',
+  './js/photos.js',
   './js/ui.js',
   './js/orders.js',
   './js/seed.js',
@@ -57,12 +61,31 @@ function offlineResponse() {
   });
 }
 
+// 餐點照片：有存在裝置上就直接用（不用每張都問網站，菜單照片多也不會慢）；沒有才下載並存起來
+function photoResponse(req) {
+  return caches.open(PHOTO_CACHE).then((cache) =>
+    cache.match(req, { ignoreVary: true }).then((hit) => {
+      if (hit) return hit;
+      return fetch(req)
+        .then((res) => {
+          if (res && res.ok && res.type === 'basic') return cache.put(req, res.clone()).then(() => res, () => res);
+          return res;
+        })
+        .catch(() => new Response('', { status: 504, statusText: 'offline' }));
+    })
+  );
+}
+
 // 先拿裝置上存好的檔案（快、斷網也能用），同時在背景向網站確認有沒有新檔案
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.indexOf(PHOTO_PATH) === 0) {
+    event.respondWith(photoResponse(req));
+    return;
+  }
   const isShell = req.mode === 'navigate' && (url.pathname.endsWith('/') || url.pathname.endsWith('/index.html'));
   const key = isShell ? './index.html' : req;
 
