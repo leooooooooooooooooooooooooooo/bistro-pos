@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#15120e">
+<meta name="robots" content="noindex">
+<meta name="format-detection" content="telephone=no">
+<title>掃碼點餐</title>
+<link rel="icon" type="image/png" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<link rel="stylesheet" href="order.css">
+</head>
+<body>
+<!-- 客人用手機掃桌上的 QR 碼會打開這一頁：看照片點餐，送出後等店員確認 -->
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true">◆</span><span id="store">掃碼點餐</span></div>
+  <span class="table-chip" id="table" hidden></span>
+  <button type="button" class="mine" id="mine" hidden></button>
+</header>
+<div id="banners"></div>
+<nav class="cats" id="cats" aria-label="菜單分類" hidden></nav>
+<main class="menu" id="menu"><p class="state">菜單載入中…</p></main>
+<div class="cartbar" id="cartbar" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<noscript><p class="state">請開啟瀏覽器的 JavaScript 才能點餐，或請服務人員幫忙。</p></noscript>
+
+<script src="../js/util.js"></script>
+<script src="../js/qrmenu.js"></script>
+<script src="order.js"></script>
+</body>
+</html>

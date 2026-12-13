@@ -58,7 +58,8 @@
                   '<tr class="' + (it.soldOut ? 'is-soldout' : '') + '">' +
                   '<td><div class="m-item">' +
                   (it.photo ? POS.photos.img(it.photo, 'm-thumb', true) : '<span class="m-thumb m-none" aria-hidden="true"></span>') +
-                  '<span>' + esc(it.name) + '</span></div></td><td class="num">' + money(it.price) + '</td>' +
+                  '<span>' + esc(it.name) + (it.qr === false ? ' <span class="tag tag-muted">客人掃碼看不到</span>' : '') +
+                  '</span></div></td><td class="num">' + money(it.price) + '</td>' +
                   '<td>' + U.stationName(it.station) + '</td>' +
                   '<td class="small muted">' + esc(it.optionGroupIds.map(groupName).filter(Boolean).join('、') || '—') + '</td>' +
                   '<td><label class="switch"><input type="checkbox" data-action="soldout" data-id="' + esc(it.id) + '"' + (it.soldOut ? ' checked' : '') + '>' +
@@ -224,6 +225,7 @@
         '</div></fieldset>' +
         '<label class="check full"><input type="checkbox" class="f-soldout"' + (it && it.soldOut ? ' checked' : '') + '> 目前售完（點單畫面會變灰、不能點）</label>' +
         '<label class="check full"><input type="checkbox" class="f-noservice"' + (it && it.noService ? ' checked' : '') + '> 不收服務費（禮盒、寄杯卷、課程等）</label>' +
+        '<label class="check full"><input type="checkbox" class="f-qr"' + (!it || it.qr !== false ? ' checked' : '') + '> 客人掃碼點餐看得到（不勾：只有店員能點，例如課程、包場）</label>' +
         '<label class="field full"><span>套餐固定內容（每行一道；出單時每一道分開列，廚房做好一道標一道。不是套餐就留白）</span>' +
         '<textarea class="input f-courses" rows="3" placeholder="例如：&#10;海陸炸物拼盤&#10;香料紙包魚">' + esc(it && it.courses ? it.courses.join('\n') : '') + '</textarea></label>' +
         '</div>';
@@ -316,6 +318,7 @@
                 optionGroupIds: Array.from(wrap.querySelectorAll('.f-group:checked')).map((x) => x.value),
                 soldOut: wrap.querySelector('.f-soldout').checked,
                 noService: wrap.querySelector('.f-noservice').checked,
+                qr: wrap.querySelector('.f-qr').checked,
                 courses: wrap.querySelector('.f-courses').value.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 20),
               };
               const finish = (photoRef) => {

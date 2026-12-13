@@ -7,13 +7,24 @@
   const { esc, money } = U;
 
   function render(root) {
-    function card(s, t, idx) {
+    // 客人掃碼點的單還沒確認的桌子：卡片上提醒店員
+    const qrPending = () => {
+      const n = {};
+      POS.qrlink.list().forEach((r) => {
+        if (r.status === 'new') n[r.code] = (n[r.code] || 0) + 1;
+      });
+      return n;
+    };
+    let qrSig = '';
+    const qrTag = (t, q) => (t.qr && q[t.qr] ? '<span class="t-qr">📱 ' + q[t.qr] + ' 張掃碼待確認</span>' : '');
+
+    function card(s, t, idx, q) {
       const o = s.openOrders[t.id];
       if (!o) {
         return (
           '<button type="button" class="table-card is-free" data-action="open" data-id="' + esc(t.id) + '">' +
           '<span class="t-name">' + esc(t.name) + '</span>' +
-          '<span class="t-sub">' + t.seats + ' 人座 · 空桌</span></button>'
+          '<span class="t-sub">' + t.seats + ' 人座 · 空桌</span>' + qrTag(t, q) + '</button>'
         );
       }
       const mins = U.minutesSince(o.openedAt);
@@ -30,6 +41,7 @@
           ? '<span class="t-prog">' + (p.served >= p.total ? '✓ 餐都出齊了' : '已出 ' + p.served + '／' + p.total) + '</span>' +
             (p.ready ? '<span class="t-ready">' + p.ready + ' 份做好待出</span>' : '')
           : '') +
+        qrTag(t, q) +
         '<span class="t-amt">' + money(amount) + '</span>' +
         (pending ? '<span class="t-badge">' + pending + ' 項未送</span>' : '') +
         '</button>'
@@ -38,6 +50,8 @@
 
     function draw() {
       const s = POS.store.state;
+      const q = qrPending();
+      qrSig = JSON.stringify(q);
       const set = s.settings;
       const areas = U.sortBy(s.areas, 'sort');
       const tables = U.sortBy(s.tables, 'sort');
@@ -73,7 +87,7 @@
               .map(
                 (g) =>
                   '<h2 class="area-title">' + esc(g.name) + '</h2>' +
-                  '<div class="table-grid">' + g.tables.map((t) => card(s, t, idx)).join('') + '</div>'
+                  '<div class="table-grid">' + g.tables.map((t) => card(s, t, idx, q)).join('') + '</div>'
               )
               .join('')
           : '<p class="empty big">還沒有桌位，請到「設定」新增。</p>');
@@ -141,7 +155,11 @@
 
     draw();
     POS.app.every(30000, draw);
-    return { refresh: draw };
+    // 掃碼的單有變（新進來、接了）才重畫
+    const off = POS.qrlink.on(() => {
+      if (JSON.stringify(qrPending()) !== qrSig && !POS.ui.isModalOpen()) draw();
+    });
+    return { refresh: draw, leave: off };
   }
 
   POS.views.tables = { render };

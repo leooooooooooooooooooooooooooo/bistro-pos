@@ -2,7 +2,7 @@
    - 內建照片：photos/ 資料夾（照店裡線上點餐頁 iding.tw 的照片），品項的 photo 存「photos/檔名.webp」
      內建照片的檔案不要直接覆蓋，要換就用新檔名：裝置會一直用已經存好的舊檔（見 sw.js 的 PHOTO_CACHE）
    - 自己拍或上傳的照片：縮到最長邊 800px，存在這台裝置的 IndexedDB（bistroPosPhotos），品項的 photo 存「idb:照片 id」
-     下載備份時會一起帶走；之後接上雲端，再上傳給客人掃碼點餐用
+     下載備份時會一起帶走；接上雲端時會上傳給客人的掃碼點餐頁（見 qrlink.js）
    - 品項沒有照片時 photo 是空字串 */
 (function () {
   'use strict';
@@ -216,6 +216,17 @@
     return ref;
   }
 
+  /** 自己上傳的照片原始檔（接上雲端時上傳給客人的點餐頁看）；沒有就回傳 null */
+  async function getBlob(ref) {
+    if (!db || !isLocal(ref)) return null;
+    try {
+      const rec = await getRec(ref.slice(4));
+      return rec && rec.blob ? rec.blob : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   /** 選了照片但沒有儲存：釋放預覽用的記憶體 */
   function discard(prepared) {
     if (prepared && !prepared.kept && prepared.url) URL.revokeObjectURL(prepared.url);
@@ -318,7 +329,7 @@
   }
 
   POS.photos = {
-    clean, isLocal, isBundled, open, src, img, prepare, store, discard, gc, clearLocal, exportLocal, importLocal, warm,
+    clean, isLocal, isBundled, open, src, img, prepare, store, discard, getBlob, gc, clearLocal, exportLocal, importLocal, warm,
     get canStore() {
       return !!db;
     },

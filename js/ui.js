@@ -182,13 +182,27 @@
     });
   }
 
-  /* ---------- 提示音（出單畫面收到新單） ---------- */
+  /* ---------- 提示音（出單畫面收到新單、客人掃碼點餐） ---------- */
   let audioCtx = null;
+  // 瀏覽器要使用者點過畫面才准放聲音：第一次點畫面時先把聲音準備好，之後收到新單才響得出來
+  function unlockAudio() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      audioCtx = audioCtx || new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) {
+      /* 不能放聲音就算了 */
+    }
+  }
+  document.addEventListener('pointerdown', unlockAudio, { once: true, capture: true });
+  document.addEventListener('keydown', unlockAudio, { once: true, capture: true });
   function beep() {
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
       audioCtx = audioCtx || new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
       [0, 0.22].forEach((delay) => {
         const t0 = audioCtx.currentTime + delay;
         const osc = audioCtx.createOscillator();
@@ -208,13 +222,15 @@
     }
   }
 
-  /* ---------- 列印（帳單、收據、日結） ---------- */
-  function printHTML(html) {
+  /* ---------- 列印（帳單、收據、日結用感熱紙寬度；桌邊 QR 碼用 A4：opts.page = 'a4'） ---------- */
+  function printHTML(html, opts) {
     const area = document.getElementById('print-area');
     if (!area) return;
     area.innerHTML = html;
+    area.className = opts && opts.page === 'a4' ? 'print-a4' : '';
     const clear = () => {
       area.innerHTML = '';
+      area.className = '';
       window.removeEventListener('afterprint', clear);
     };
     window.addEventListener('afterprint', clear);

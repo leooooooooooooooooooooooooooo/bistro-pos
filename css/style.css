@@ -479,6 +479,61 @@ select.input { padding-right: 8px; }
 .danger-zone p { margin: 4px 0 10px; }
 .file-btn input { display: none; }
 
+/* ---------- 掃碼點餐 ---------- */
+.tag-qr { background: rgba(228, 168, 75, 0.18); color: var(--accent); vertical-align: 2px; }
+.tag-muted { background: var(--panel-3); color: var(--muted); font-weight: 600; }
+.t-qr { padding: 1px 8px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 800; }
+.qr-head .switch { margin-left: auto; }
+.qr-count { background: var(--danger) !important; color: #fff; }
+.qr-conn { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); max-width: 100%; }
+.qr-conn::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+.qr-conn-ok::before { background: var(--ok); }
+.qr-conn-warn { color: var(--warn); }
+.qr-conn-warn::before { background: var(--warn); }
+.qr-conn-bad { color: var(--danger); font-weight: 700; }
+.qr-conn-bad::before { background: var(--danger); }
+.qr-warn { color: var(--danger); font-weight: 700; }
+.qr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 14px; align-items: start; }
+.qr-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 14px 16px 16px; border-radius: 16px;
+  background: var(--panel); border: 2px solid var(--accent);
+}
+.qr-card.is-late { border-color: var(--danger); }
+.qr-card header { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.qr-table { font-size: 26px; font-weight: 800; line-height: 1.1; }
+.qr-time { margin-left: auto; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.qr-card.is-late .qr-time { color: var(--danger); font-weight: 700; }
+.qr-meta { color: var(--muted); font-size: 14px; }
+.qr-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.qr-lines li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
+.qr-lines li.is-bad .qr-name { text-decoration: line-through; color: var(--muted); }
+.qr-qty {
+  flex-shrink: 0; min-width: 30px; height: 30px; padding: 0 6px; border-radius: 8px;
+  background: var(--panel-3); font-weight: 800; display: flex; align-items: center; justify-content: center;
+}
+.qr-l { flex: 1; min-width: 0; }
+.qr-name { font-weight: 800; font-size: 17px; }
+.qr-opt { color: var(--muted); font-size: 14px; }
+.qr-note { color: var(--warn); font-size: 14px; }
+.qr-bad { color: var(--danger); font-size: 14px; font-weight: 700; }
+.qr-amt { flex-shrink: 0; font-variant-numeric: tabular-nums; font-weight: 700; }
+.qr-sum { display: flex; justify-content: space-between; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); font-size: 18px; }
+.qr-sum b { color: var(--accent); font-variant-numeric: tabular-nums; }
+.qr-card footer { display: grid; grid-template-columns: auto 1fr; gap: 10px; margin-top: 4px; }
+.qr-badlist { margin: 0 0 12px; padding-left: 20px; }
+.qr-codes-intro { margin-bottom: 16px; }
+.qr-codes-intro p { margin: 0 0 8px; }
+.qr-code-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.qr-code-card { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); text-align: center; }
+.qr-code-name { font-size: 22px; font-weight: 800; }
+.qr-code-img { width: 168px; height: 168px; border-radius: 8px; overflow: hidden; background: #fff; }
+.qr-code-img svg { display: block; width: 100%; height: 100%; }
+.qr-code-url { font-size: 12px; color: var(--muted); word-break: break-all; }
+.qr-code-card .btn-wrap { justify-content: center; }
+.qr-steps { margin: 8px 0 14px; padding-left: 22px; display: grid; gap: 4px; }
+.qr-connect { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 12px; }
+.qr-connect .field { flex: 1 1 280px; }
+
 /* ---------- 對話框與提示 ---------- */
 .modal-backdrop {
   position: fixed; inset: 0; z-index: 100;
@@ -563,4 +618,17 @@ select.input { padding-right: 8px; }
   .rc-sub { font-size: 10px; color: #333; }
   .rc-total td { font-size: 15px; font-weight: 800; padding-top: 4px; }
   .rc h2 { font-size: 13px; margin: 8px 0 2px; }
+  /* 桌邊 QR 碼：A4 一頁 6 張，沿虛線剪下 */
+  #print-area.print-a4 { width: auto; font-size: 14px; }
+  .qp-sheet { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+  .qp-card {
+    height: 92mm; padding: 5mm; border: 1px dashed #999; text-align: center;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5mm;
+    break-inside: avoid; page-break-inside: avoid;
+  }
+  .qp-store { font-size: 13px; letter-spacing: 0.1em; }
+  .qp-table { font-size: 26px; font-weight: 800; line-height: 1.1; }
+  .qp-qr { width: 50mm; height: 50mm; }
+  .qp-cta { font-size: 15px; font-weight: 800; }
+  .qp-sub { font-size: 11px; color: #333; }
 }

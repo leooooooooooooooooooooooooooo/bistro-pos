@@ -544,7 +544,7 @@
     }
 
     async function resetDemo() {
-      const ok = await POS.ui.confirm('所有資料（菜單、桌位、訂單、報表、設定）都會恢復成一開始的內容，你自己改過的會不見，而且無法復原。確定嗎？', {
+      const ok = await POS.ui.confirm('所有資料（菜單、桌位、訂單、報表、設定）都會恢復成一開始的內容，你自己改過的會不見，而且無法復原。桌邊的掃碼點餐 QR 碼也要重印。確定嗎？', {
         danger: true,
         okLabel: '恢復',
       });

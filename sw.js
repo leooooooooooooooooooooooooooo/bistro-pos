@@ -2,7 +2,7 @@
    注意：每次修改 POS 的檔案，都要把 VERSION 改成新版號（和 js/util.js 的 POS.VERSION 一樣），
    新增檔案時也要加進 FILES，裝置才會收到更新。
    餐點照片（photos/）另外放在 PHOTO_CACHE，不跟著版號清掉；照片檔不要直接覆蓋，要換就用新檔名。 */
-const VERSION = '0.10.0';
+const VERSION = '0.11.0';
 const CACHE = 'bistro-pos-' + VERSION;
 const PHOTO_CACHE = 'bistro-photos-v1'; // 和 js/photos.js 的 CACHE 一樣
 const PHOTO_PATH = new URL('./photos/', self.location).pathname;
@@ -12,17 +12,21 @@ const FILES = [
   './manifest.json',
   './css/style.css',
   './js/util.js',
+  './js/qrmenu.js',
+  './js/qrcode.js',
   './js/photos.js',
   './js/ui.js',
   './js/orders.js',
   './js/seed.js',
   './js/history.js',
   './js/store.js',
+  './js/qrlink.js',
   './js/auth.js',
   './js/views/tables.js',
   './js/views/order.js',
   './js/views/checkout.js',
   './js/views/tickets.js',
+  './js/views/qr.js',
   './js/views/keeps.js',
   './js/views/menu.js',
   './js/views/reports.js',
@@ -33,6 +37,10 @@ const FILES = [
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',
+  // 客人的掃碼點餐頁（在店裡平板「試用」時也能離線打開）
+  './order/index.html',
+  './order/order.css',
+  './order/order.js',
 ];
 
 self.addEventListener('install', (event) => {
@@ -86,8 +94,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(photoResponse(req));
     return;
   }
-  const isShell = req.mode === 'navigate' && (url.pathname.endsWith('/') || url.pathname.endsWith('/index.html'));
-  const key = isShell ? './index.html' : req;
+  // 打開網址（例如 …/bistro-pos/ 或客人頁 …/bistro-pos/order/?t=桌碼）：對應到那個資料夾的 index.html
+  const key = req.mode === 'navigate' && url.pathname.endsWith('/') ? new Request(url.origin + url.pathname + 'index.html') : req;
 
   const network = fetch(req, { cache: 'no-cache' })
     .then(async (res) => {

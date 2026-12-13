@@ -8,13 +8,16 @@
    - 桌位還不知道實際配置，先依菜單上「1F 最多 28 人、2F 包廂最多 16 人」暫定，請到「設定」改
    - 示範訂單只是讓你試用，按「設定 → 開始正式營業」就會清掉（菜單和桌位會留著）
    - MENU_VERSION：初始菜單改版時加一；還在示範模式的裝置打開時會自動換成新的初始資料
-   - PHOTO_SEED：內建照片改版時加一；已經開始正式營業的裝置，會幫「從來沒設過照片」的同 id 品項補上照片 */
+   - PHOTO_SEED：內建照片改版時加一；已經開始正式營業的裝置，會幫「從來沒設過照片」的同 id 品項補上照片
+   - 掃碼點餐（item.qr）：課程・諮詢、包場・場地預設不給客人點（QR_HIDDEN_CATS）；QR_SEED 改版時，舊資料會照這個規則補上 */
 (function () {
   'use strict';
   const POS = window.POS;
   const U = POS.util;
   const MENU_VERSION = 5;
   const PHOTO_SEED = 1;
+  const QR_SEED = 1;
+  const QR_HIDDEN_CATS = ['cat_course', 'cat_venue'];
 
   // 品項 id → 內建照片
   const PHOTOS = {};
@@ -43,6 +46,8 @@
       paymentMethods: ['現金', '信用卡', 'LINE Pay', '街口支付'],
       quickNotes: ['不要辣', '不要香菜', '醬另外放', '先上', '晚點上', '飲料先上', '飲料餐後上', '分盤'],
       showPhotos: true, // 點單畫面的品項顯示照片
+      qrOpen: true, // 開放客人掃碼點餐
+      qrNotice: '', // 客人點餐頁最上面的提醒
       demo: true,
     };
   }
@@ -328,6 +333,7 @@
 
     s.items.forEach((i) => {
       i.photo = PHOTOS[i.id] || '';
+      i.qr = QR_HIDDEN_CATS.indexOf(i.categoryId) < 0;
     });
   }
 
@@ -467,7 +473,7 @@
   function build(now) {
     now = now || Date.now();
     const s = {
-      schema: 1, menuVersion: MENU_VERSION, photoSeed: PHOTO_SEED, settings: defaultSettings(), categories: [], items: [],
+      schema: 1, menuVersion: MENU_VERSION, photoSeed: PHOTO_SEED, qrSeed: QR_SEED, settings: defaultSettings(), categories: [], items: [],
       optionGroups: [], areas: [], tables: [], openOrders: {}, tickets: [], counters: {},
     };
     buildMenu(s);
@@ -479,5 +485,5 @@
     return { state: s, history };
   }
 
-  POS.seed = { defaultSettings, build, MENU_VERSION, PHOTOS, PHOTO_SEED };
+  POS.seed = { defaultSettings, build, MENU_VERSION, PHOTOS, PHOTO_SEED, QR_SEED, QR_HIDDEN_CATS };
 })();

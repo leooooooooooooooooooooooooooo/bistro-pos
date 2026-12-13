@@ -106,6 +106,13 @@
     const badge = document.getElementById('ticket-badge');
     badge.hidden = !n;
     badge.textContent = n ? String(n) : '';
+    // 客人掃碼點的單，等店員確認的張數
+    const q = POS.qrlink ? POS.qrlink.pendingCount() : 0;
+    const qBadge = document.getElementById('qr-badge');
+    if (qBadge) {
+      qBadge.hidden = !q;
+      qBadge.textContent = q ? String(q) : '';
+    }
     if (POS.auth) POS.auth.updateChip();
   }
 
@@ -227,6 +234,9 @@
     setInterval(tick, 15000);
     setupServiceWorker();
     requestPersistentStorage();
+    // 掃碼點餐：收客人的單（接上雲端才會連網路；試用的單在這台裝置上）
+    POS.qrlink.on(updateChrome);
+    POS.qrlink.start();
     // 開好之後再慢慢做：把餐點照片存到裝置上（斷網也看得到）、清掉沒在用的自拍照片
     setTimeout(() => {
       POS.photos.warm(POS.store.state.items);

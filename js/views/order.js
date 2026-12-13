@@ -233,12 +233,14 @@
 
     function lineRow(l, idx) {
       const opt = O.optionText(l);
+      // 客人自己掃碼點的，標一下比較好對單
+      const src = l.src === 'qr' ? ' <span class="tag tag-qr">掃碼</span>' : '';
       const meta =
         (opt ? '<div class="l-opt">' + esc(opt) + '</div>' : '') +
         (l.note ? '<div class="l-note">備註：' + esc(l.note) + '</div>' : '');
       if (l.status === 'void') {
         return (
-          '<div class="line is-void"><div class="l-main"><div class="l-name">' + esc(l.name) + ' × ' + l.qty + '</div>' + meta +
+          '<div class="line is-void"><div class="l-main"><div class="l-name">' + esc(l.name) + ' × ' + l.qty + src + '</div>' + meta +
           '<div class="l-state">已作廢' + (l.voidReason ? '：' + esc(l.voidReason) : '') + '</div></div>' +
           '<div class="l-side"><div class="l-amt">' + money(l.unitPrice * l.qty) + '</div><span class="tag tag-void">不計費</span></div></div>'
         );
@@ -246,7 +248,7 @@
       if (l.status === 'sent') {
         const tags = l.station === 'none' ? '' : progressTags(l, idx);
         return (
-          '<div class="line is-sent"><div class="l-main"><div class="l-name">' + esc(l.name) + ' × ' + l.qty + '</div>' + meta +
+          '<div class="line is-sent"><div class="l-main"><div class="l-name">' + esc(l.name) + ' × ' + l.qty + src + '</div>' + meta +
           '<div class="l-state">' +
           (l.station === 'none'
             ? '✓ ' + U.fmtTime(l.sentAt) + ' 已記錄'

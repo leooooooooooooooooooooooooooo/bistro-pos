@@ -48,8 +48,16 @@
       });
       s.photoSeed = POS.seed.PHOTO_SEED;
     }
+    // 掃碼點餐：v0.11 以前的資料，課程、包場這類品項預設不給客人點；其他品項都給客人點
+    if ((Number(s.qrSeed) || 0) < POS.seed.QR_SEED) {
+      s.items.forEach((i) => {
+        if (i && i.qr === undefined && POS.seed.QR_HIDDEN_CATS.indexOf(i.categoryId) >= 0) i.qr = false;
+      });
+      s.qrSeed = POS.seed.QR_SEED;
+    }
     s.items.forEach((i) => {
       i.photo = POS.photos.clean(i.photo);
+      i.qr = i.qr !== false;
       if (!Array.isArray(i.optionGroupIds)) i.optionGroupIds = [];
       i.station = ['kitchen', 'bar', 'none'].indexOf(i.station) >= 0 ? i.station : 'kitchen';
       i.price = Math.round(Number(i.price) || 0);
@@ -60,6 +68,12 @@
     s.optionGroups.forEach((g) => {
       if (!Array.isArray(g.choices)) g.choices = [];
       if (POS.orders.ROLES.indexOf(g.role || '') < 0) g.role = '';
+    });
+    // 桌子的掃碼點餐代號：格式不對或重複的清掉（用到時會重新產生）
+    const codes = new Set();
+    s.tables.forEach((t) => {
+      if (!POS.qrmenu.isCode(t.qr) || codes.has(t.qr)) t.qr = '';
+      else codes.add(t.qr);
     });
     // 出單上的每一道都要有狀態（v0.9 之前的單：整張完成的算已出餐，其他算待做）
     s.tickets.forEach((t) => {
@@ -81,6 +95,8 @@
     st.diningLimitMinutes = Number(st.diningLimitMinutes) || 0;
     st.lastBackupAt = Number(st.lastBackupAt) || 0;
     st.lastFloat = Number(st.lastFloat) || 0;
+    st.qrOpen = st.qrOpen !== false;
+    st.qrNotice = String(st.qrNotice || '').slice(0, 80);
     return s;
   }
 
@@ -223,6 +239,7 @@
     return {
       app: 'bistro-pos', schema: SCHEMA, exportedAt: new Date().toISOString(), state, days: await POS.history.exportDays(),
       photos: await POS.photos.exportLocal(state.items), // 自己拍／上傳的照片（內建照片不用備份）
+      cloud: POS.qrlink ? POS.qrlink.exportCfg() : null, // 掃碼點餐雲端的網址和金鑰（換裝置時還原就能接著用）
     };
   }
 
@@ -248,6 +265,8 @@
     } catch (e) {
       console.warn('備份檔的照片還原失敗', e);
     }
+    // 這台還沒連雲端時，用備份檔裡的掃碼點餐雲端設定
+    if (POS.qrlink && data.cloud) POS.qrlink.importCfg(data.cloud);
     emit('local');
   }
 

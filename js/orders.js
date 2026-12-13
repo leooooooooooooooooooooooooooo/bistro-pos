@@ -76,14 +76,16 @@
     return order;
   }
 
-  /** 加點：同品項、同選項、同備註且還沒送出的，直接加數量 */
-  function addLine(s, tableId, item, options, qty, note, ts) {
+  /** 加點：同品項、同選項、同備註且還沒送出的，直接加數量
+   *  extra：{ merge: false（不要併到別行，例如客人掃碼點的單要自己一行）, src: 'qr'（客人掃碼點的） } */
+  function addLine(s, tableId, item, options, qty, note, ts, extra) {
     const o = requireOrder(s, tableId);
+    extra = extra || {};
     options = options || [];
     note = String(note || '').trim();
     qty = Math.max(1, Math.floor(qty) || 1);
     const key = lineKey(item.id, options, note);
-    const same = o.lines.find((l) => l.status === 'pending' && l.key === key);
+    const same = extra.merge === false ? null : o.lines.find((l) => l.status === 'pending' && l.key === key);
     if (same) {
       same.qty += qty;
       return same;
@@ -105,6 +107,7 @@
       status: 'pending',
       addedAt: ts || Date.now(),
     };
+    if (extra.src === 'qr') line.src = 'qr';
     o.lines.push(line);
     return line;
   }
