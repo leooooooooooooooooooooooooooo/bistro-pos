@@ -5,6 +5,14 @@
   const U = POS.util;
   const { esc, money } = U;
   const maxSort = (list) => list.reduce((m, x) => Math.max(m, x.sort || 0), -1);
+  // 選項群組送單時怎麼出（對應 POS.orders.ROLES）
+  const ROLE_OPTIONS = [
+    ['', '跟著品項一起出（例如辣度、熟度、加料）'],
+    ['course', '套餐內容：選到的每一道分開出單，不另外列套餐名稱（例如套餐的主餐、沙拉）'],
+    ['drink', '附餐飲料：另外出一張吧台單'],
+    ['drinkMod', '飲料的甜度、冰塊：跟著附餐飲料走'],
+  ];
+  const ROLE_SHORT = { course: '套餐內容（分開出單）', drink: '附餐飲料（出到吧台）', drinkMod: '跟著附餐飲料' };
 
   function render(root) {
     const ui = { tab: 'items', cat: null };
@@ -77,7 +85,8 @@
               .map(
                 (g) =>
                   '<tr><td>' + esc(g.name) + '</td>' +
-                  '<td class="small">' + (g.required ? '必選' : '可不選') + '、' + (g.multi ? '可複選' : '單選') + '</td>' +
+                  '<td class="small">' + (g.required ? '必選' : '可不選') + '、' + (g.multi ? '可複選' : '單選') +
+                  (ROLE_SHORT[g.role] ? '<br><span class="muted">' + ROLE_SHORT[g.role] + '</span>' : '') + '</td>' +
                   '<td class="small">' + esc(g.choices.map((c) => c.name + (c.price ? ' +' + c.price : '')).join('、')) + '</td>' +
                   '<td class="num">' + s.items.filter((i) => i.optionGroupIds.indexOf(g.id) >= 0).length + '</td>' +
                   '<td class="row-tools"><button type="button" class="icon-btn" data-action="og-edit" data-id="' + esc(g.id) + '" aria-label="編輯">✎</button>' +
@@ -200,6 +209,8 @@
         '</div></fieldset>' +
         '<label class="check full"><input type="checkbox" class="f-soldout"' + (it && it.soldOut ? ' checked' : '') + '> 目前售完（點單畫面會變灰、不能點）</label>' +
         '<label class="check full"><input type="checkbox" class="f-noservice"' + (it && it.noService ? ' checked' : '') + '> 不收服務費（禮盒、寄杯卷、課程等）</label>' +
+        '<label class="field full"><span>套餐固定內容（每行一道；出單時每一道分開列，廚房做好一道標一道。不是套餐就留白）</span>' +
+        '<textarea class="input f-courses" rows="3" placeholder="例如：&#10;海陸炸物拼盤&#10;香料紙包魚">' + esc(it && it.courses ? it.courses.join('\n') : '') + '</textarea></label>' +
         '</div>';
       wrap.querySelector('.f-station').value = it ? it.station : guess;
       // 新增品項時，選「不出單」通常也不收服務費，幫忙勾起來
@@ -235,6 +246,7 @@
                 optionGroupIds: Array.from(wrap.querySelectorAll('.f-group:checked')).map((x) => x.value),
                 soldOut: wrap.querySelector('.f-soldout').checked,
                 noService: wrap.querySelector('.f-noservice').checked,
+                courses: wrap.querySelector('.f-courses').value.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 20),
               };
               POS.store.commit((s2) => {
                 const target = it ? s2.items.find((i) => i.id === it.id) : null;
@@ -278,8 +290,10 @@
         '<label class="field"><span>群組名稱</span><input class="input g-name" maxlength="20" placeholder="例如：冰塊" value="' + esc(g ? g.name : '') + '"' + (g ? '' : ' autofocus') + '></label>' +
         '<div class="chip-row" style="margin:12px 0">' +
         '<label class="check"><input type="checkbox" class="g-req"' + (g && g.required ? ' checked' : '') + '> 必選（例如熟度、冰塊）</label>' +
-        '<label class="check"><input type="checkbox" class="g-multi"' + (g && g.multi ? ' checked' : '') + '> 可複選（例如加點配料）</label>' +
-        '<label class="check"><input type="checkbox" class="g-drink"' + (g && g.role === 'drink' ? ' checked' : '') + '> 附餐飲料（送單時另外出一張吧台單）</label></div>' +
+        '<label class="check"><input type="checkbox" class="g-multi"' + (g && g.multi ? ' checked' : '') + '> 可複選（例如加點配料）</label></div>' +
+        '<label class="field" style="margin-bottom:12px"><span>送單時怎麼出</span><select class="input g-role">' +
+        ROLE_OPTIONS.map((r) => '<option value="' + r[0] + '"' + ((g ? g.role || '' : '') === r[0] ? ' selected' : '') + '>' + r[1] + '</option>').join('') +
+        '</select></label>' +
         '<div class="field"><span>選項名稱與加價（元，不加價填 0）</span><div class="choices"></div>' +
         '<div><button type="button" class="btn btn-sm" data-add>＋ 新增選項</button></div></div>' +
         '<label class="field" style="margin-top:12px"><span>預設選項（只對單選有效，點單時先幫你選好）</span><select class="input g-def"></select></label>';
@@ -367,7 +381,7 @@
                 multi,
                 choices: list,
                 defaultChoiceId: !multi && list.some((c) => c.id === def) ? def : '',
-                role: wrap.querySelector('.g-drink').checked ? 'drink' : g && g.role === 'drinkMod' ? 'drinkMod' : '',
+                role: POS.orders.ROLES.indexOf(wrap.querySelector('.g-role').value) >= 0 ? wrap.querySelector('.g-role').value : '',
               };
               POS.store.commit((s) => {
                 const target = g ? s.optionGroups.find((x) => x.id === g.id) : null;

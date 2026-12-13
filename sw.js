@@ -1,7 +1,7 @@
 /* 離線功能（Service Worker）：把 POS 的檔案存在平板／手機上，沒有網路也能打開。
    注意：每次修改 POS 的檔案，都要把 VERSION 改成新版號（和 js/util.js 的 POS.VERSION 一樣），
    新增檔案時也要加進 FILES，裝置才會收到更新。 */
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 const CACHE = 'bistro-pos-' + VERSION;
 const FILES = [
   './',

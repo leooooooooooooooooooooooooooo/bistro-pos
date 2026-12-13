@@ -2,6 +2,8 @@
    - 菜單照店裡的線上點餐頁（微碧愛點餐 iding.tw，2026-12-13）與 2026-11 菜單本整理；售完狀態照當天線上頁
    - 義大利麵、燉飯的選項（軟硬度、辣度、加價購、飲料加購、甜度、冰塊）、套餐的補差價都照線上點餐頁
    - 「飲料加購」「套餐飲料」送單時會另外出一張吧台單（role: 'drink'）；甜度、冰塊跟著飲料走（role: 'drinkMod'）
+   - 套餐的主餐、副餐、沙拉是「套餐內容」（role: 'course'），四人套餐另有固定內容（courses，照線上點餐頁的說明），
+     出單時每一道分開列，廚房做好一道標一道
    - 桌位還不知道實際配置，先依菜單上「1F 最多 28 人、2F 包廂最多 16 人」暫定，請到「設定」改
    - 示範訂單只是讓你試用，按「設定 → 開始正式營業」就會清掉（菜單和桌位會留著）
    - MENU_VERSION：初始菜單改版時加一；還在示範模式的裝置打開時會自動換成新的初始資料 */
@@ -9,7 +11,7 @@
   'use strict';
   const POS = window.POS;
   const U = POS.util;
-  const MENU_VERSION = 3;
+  const MENU_VERSION = 4;
 
   function defaultSettings() {
     return {
@@ -57,10 +59,10 @@
       ['pinepassion', '現打百香果鳳梨果汁', 120],
     ];
 
-    group('og_set_main1', '主餐①', true, false, withPrefix('c_m1_', SET_MAINS));
-    group('og_set_main2', '主餐②', true, false, withPrefix('c_m2_', SET_MAINS));
-    group('og_set_side', '副餐（炸物／甜點）', true, false, withPrefix('c_side_', SIDES));
-    group('og_set_salad', '沙拉', true, false, withPrefix('c_salad_', SALADS));
+    group('og_set_main1', '主餐①', true, false, withPrefix('c_m1_', SET_MAINS), '', 'course');
+    group('og_set_main2', '主餐②', true, false, withPrefix('c_m2_', SET_MAINS), '', 'course');
+    group('og_set_side', '副餐（炸物／甜點）', true, false, withPrefix('c_side_', SIDES), '', 'course');
+    group('og_set_salad', '沙拉', true, false, withPrefix('c_salad_', SALADS), '', 'course');
     ['①', '②', '③', '④'].forEach((mark, i) =>
       group('og_set_drink' + (i + 1), '飲料' + mark, true, false, withPrefix('c_d' + (i + 1) + '_', SET_DRINKS), '', 'drink')
     );
@@ -117,6 +119,8 @@
       ['og_set_main1', 'og_set_main2', 'og_set_side', 'og_set_salad', 'og_set_drink1', 'og_set_drink2']);
     item('it_set4', 'cat_set', '1491 四人套餐', 2790, K,
       ['og_set_salad', 'og_set_drink1', 'og_set_drink2', 'og_set_drink3', 'og_set_drink4']);
+    // 四人套餐的固定內容（線上點餐頁：沙拉擇一、海陸炸物拼盤、蒜香白酒蛤蜊麵2XL、松露牛肝菌燉飯2XL、香料紙包魚、法式吐司、飲品四杯）
+    s.items.find((i) => i.id === 'it_set4').courses = ['海陸炸物拼盤', '蒜香白酒蛤蜊麵 2XL', '松露牛肝菌燉飯 2XL', '香料紙包魚', '法式吐司'];
     // 義大利麵
     item('it_bolo', 'cat_pasta', '蕃茄肉醬鳥巢麵', 299, K, MAIN_OPTS);
     item('it_pesto', 'cat_pasta', '羅勒青醬鳥巢麵', 289, K, MAIN_OPTS);
@@ -390,7 +394,7 @@
     return orders.sort((a, b) => a.closedAt - b.closedAt);
   }
 
-  /** 示範的現場狀況：2F 包廂坐很久、T3 吃到甜點、T1 剛點還沒送 */
+  /** 示範的現場狀況：2F 包廂餐都出齊了、T3 套餐出到一半、T1 剛點還沒送 */
   function seedOpenTables(s, now) {
     const O = POS.orders;
     const m = 60000;
@@ -398,13 +402,13 @@
       const item = O.getItem(s, itemId);
       O.addLine(s, tableId, item, O.makeOptions(s, item, choiceIds), qty, note, ts);
     };
-    const finishTickets = (tableId, ts) =>
-      s.tickets.forEach((t) => {
-        if (t.tableId === tableId && t.status !== 'done') {
-          t.status = 'done';
-          t.doneAt = ts;
-        }
-      });
+    const lastTicket = (tableId, station) =>
+      s.tickets.filter((t) => t.tableId === tableId && t.station === station && t.type === 'order').pop();
+    // 出單上的某一道標成做好／已出餐（用品名找）
+    const mark = (ticket, name, state, ts) => {
+      const i = ticket ? ticket.lines.findIndex((e) => e.name === name) : -1;
+      if (i >= 0) O.setEntryState(s, ticket.id, i, state, ts);
+    };
 
     O.openTable(s, 'tb_room', 9, now - 140 * m);
     add('tb_room', 'it_set4', ['c_salad_caesar', 'c_d1_honeytea', 'c_d2_honeytea', 'c_d3_milktea', 'c_d4_cola'], 1, '', now - 135 * m);
@@ -412,16 +416,21 @@
     add('tb_room', 'it_ribeye', ['c_ds_5'], 1, '', now - 135 * m);
     add('tb_room', 'it_surf_platter', [], 1, '', now - 134 * m);
     O.sendPending(s, 'tb_room', now - 133 * m);
-    finishTickets('tb_room', now - 100 * m);
+    O.finishTicket(s, lastTicket('tb_room', 'bar').id, now - 125 * m);
+    O.finishTicket(s, lastTicket('tb_room', 'kitchen').id, now - 100 * m);
 
-    O.openTable(s, 'tb_t3', 2, now - 50 * m);
+    // T3：雙人套餐的沙拉、炸牡蠣出了，鴨胸麵做好還沒端，蝦醬麵還在做；剛加點的啤酒還沒出
+    O.openTable(s, 'tb_t3', 2, now - 32 * m);
     add('tb_t3', 'it_set2',
-      ['c_m1_duck', 'c_m2_shrimp', 'c_side_oyster', 'c_salad_caesar', 'c_d1_honeytea', 'c_d2_milktea'], 1, '飲料餐後上', now - 48 * m);
-    O.sendPending(s, 'tb_t3', now - 47 * m);
-    finishTickets('tb_t3', now - 25 * m);
-    add('tb_t3', 'it_tiramisu', [], 1, '', now - 7 * m);
-    add('tb_t3', 'it_asahi_l', [], 2, '', now - 7 * m);
-    O.sendPending(s, 'tb_t3', now - 6 * m);
+      ['c_m1_duck', 'c_m2_shrimp', 'c_side_oyster', 'c_salad_caesar', 'c_d1_honeytea', 'c_d2_milktea'], 1, '', now - 30 * m);
+    O.sendPending(s, 'tb_t3', now - 29 * m);
+    const t3k = lastTicket('tb_t3', 'kitchen');
+    mark(t3k, '凱薩沙拉', 'served', now - 22 * m);
+    mark(t3k, '廣島炸牡蠣', 'served', now - 15 * m);
+    mark(t3k, '燻鴨胸巴薩米克醋細扁麵', 'ready', now - 1 * m);
+    O.finishTicket(s, lastTicket('tb_t3', 'bar').id, now - 26 * m);
+    add('tb_t3', 'it_asahi_l', [], 2, '', now - 3 * m);
+    O.sendPending(s, 'tb_t3', now - 2 * m);
 
     O.openTable(s, 'tb_t1', 2, now - 4 * m);
     add('tb_t1', 'it_truffle_risotto', ['c_tx_normal', 'c_sp_none', 'c_da_milktea', 'c_su_2', 'c_ice_1'], 1, '', now - 3 * m);

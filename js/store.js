@@ -46,9 +46,22 @@
       i.station = ['kitchen', 'bar', 'none'].indexOf(i.station) >= 0 ? i.station : 'kitchen';
       i.price = Math.round(Number(i.price) || 0);
       i.noService = !!i.noService;
+      // 套餐固定內容（每一道分開出單）
+      i.courses = Array.isArray(i.courses) ? i.courses.map((x) => String(x).trim()).filter(Boolean) : [];
     });
     s.optionGroups.forEach((g) => {
       if (!Array.isArray(g.choices)) g.choices = [];
+      if (POS.orders.ROLES.indexOf(g.role || '') < 0) g.role = '';
+    });
+    // 出單上的每一道都要有狀態（v0.9 之前的單：整張完成的算已出餐，其他算待做）
+    s.tickets.forEach((t) => {
+      if (!Array.isArray(t.lines)) t.lines = [];
+      if (t.type !== 'order') return;
+      t.lines.forEach((e) => {
+        if (['new', 'ready', 'served', 'void'].indexOf(e.state) >= 0) return;
+        e.state = t.status === 'done' ? 'served' : 'new';
+        if (e.state === 'served' && !e.servedAt) e.servedAt = t.doneAt || t.createdAt;
+      });
     });
     const st = s.settings;
     if (!Array.isArray(st.paymentMethods) || !st.paymentMethods.length) {

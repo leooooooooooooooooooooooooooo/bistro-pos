@@ -15,7 +15,10 @@
   const itemGroups = (s, item) => (item.optionGroupIds || []).map((id) => getGroup(s, id)).filter(Boolean);
 
   const STATIONS = ['kitchen', 'bar', 'none'];
-  // 選項的角色：drink＝附餐飲料（送單時另外出到吧台）、drinkMod＝飲料的甜度冰塊（跟著飲料走）
+  // 選項的角色：
+  //   course＝套餐內容（選到的每一道分開出單，例如套餐的沙拉、主餐，做好一道標一道）
+  //   drink＝附餐飲料（送單時另外出到吧台）、drinkMod＝飲料的甜度冰塊（跟著飲料走）
+  const ROLES = ['', 'course', 'drink', 'drinkMod'];
   const DRINK_ROLES = ['drink', 'drinkMod'];
 
   function optionFrom(g, c) {
@@ -94,6 +97,7 @@
       station: STATIONS.indexOf(item.station) >= 0 ? item.station : 'kitchen',
       basePrice: item.price,
       noService: !!item.noService,
+      fixedCourses: Array.isArray(item.courses) ? item.courses.slice() : [],
       unitPrice: unitPriceOf(item.price, options),
       qty,
       options,
@@ -130,26 +134,33 @@
     o.lines = o.lines.filter((l) => l.status !== 'pending');
   }
 
-  /** 把一行點單拆成各出單區要做的內容：主體給自己的出單區，附餐飲料另外給吧台 */
+  /** 把一行點單拆成各出單區要做的「每一道」（之後可以一道一道標做好、出餐）：
+   *  一般品項給自己的出單區；套餐（有「套餐內容」選項或固定內容）每一道分開列，不另外列套餐名稱；
+   *  附餐飲料另外給吧台 */
   function ticketEntries(l) {
     if (l.station === 'none') return [];
     const opts = l.options || [];
-    if (l.station === 'bar') return [{ station: 'bar', name: l.name, qty: l.qty, options: optionText(l), note: l.note }];
-    const own = opts.filter((x) => DRINK_ROLES.indexOf(x.role) < 0).map((x) => x.name).join('、');
+    const base = { lineId: l.id, qty: l.qty };
+    const make = (station, kind, name, options, note) => Object.assign({ station, kind, name, options, note }, base);
+    if (l.station === 'bar') return [make('bar', 'main', l.name, optionText(l), l.note)];
+    const own = opts.filter((x) => x.role !== 'course' && DRINK_ROLES.indexOf(x.role) < 0).map((x) => x.name).join('、');
+    const courses = opts.filter((x) => x.role === 'course').map((x) => x.name).concat(l.fixedCourses || []);
     const mods = opts.filter((x) => x.role === 'drinkMod').map((x) => x.name).join('、');
-    const out = [{ station: l.station, name: l.name, qty: l.qty, options: own, note: l.note }];
+    const out = [];
+    if (!courses.length) out.push(make(l.station, 'main', l.name, own, l.note));
+    courses.forEach((name) => out.push(make(l.station, 'course', name, l.name + (own ? '・' + own : ''), l.note)));
     opts
       .filter((x) => x.role === 'drink')
-      .forEach((d) =>
-        out.push({ station: 'bar', name: d.name, qty: l.qty, options: mods, note: '附餐：' + l.name + (l.note ? '　' + l.note : '') })
-      );
+      .forEach((d) => out.push(make('bar', 'addon', d.name, mods, '附餐：' + l.name + (l.note ? '　' + l.note : ''))));
     return out;
   }
 
   function pushTickets(s, o, type, ts, entries) {
     const byStation = {};
     entries.forEach((e) => {
-      (byStation[e.station] = byStation[e.station] || []).push({ name: e.name, qty: e.qty, options: e.options, note: e.note });
+      const it = { lineId: e.lineId || '', kind: e.kind || 'main', name: e.name, qty: e.qty, options: e.options, note: e.note };
+      if (type === 'order') it.state = 'new'; // 每一道：new 待做 → ready 做好 → served 已出餐
+      (byStation[e.station] = byStation[e.station] || []).push(it);
     });
     const counts = {};
     Object.keys(byStation).forEach((station) => {
@@ -200,6 +211,24 @@
     target.status = 'void';
     target.voidAt = ts;
     target.voidReason = String(reason || '').trim();
+    // 原本的出單上，還沒出餐的對應品項一起扣掉數量，廚房／吧台才不會多做
+    s.tickets.forEach((t) => {
+      if (t.type !== 'order') return;
+      let hit = false;
+      t.lines.forEach((e) => {
+        if (e.lineId !== l.id || !isOpenEntry(e)) return;
+        hit = true;
+        const cut = Math.min(qty, e.qty);
+        e.voidQty = (e.voidQty || 0) + cut;
+        if (cut >= e.qty) {
+          e.state = 'void';
+          e.voidAt = ts;
+        } else {
+          e.qty -= cut;
+        }
+      });
+      if (hit) syncTicket(t, ts);
+    });
     // 通知做這道菜（和附餐飲料）的出單區
     const why = target.voidReason ? '原因：' + target.voidReason : '';
     const entries = ticketEntries(Object.assign({}, target, { qty, note: '' })).map((e) =>
@@ -207,6 +236,128 @@
     );
     pushTickets(s, o, 'void', ts, entries);
     return target;
+  }
+
+  /* ---------- 出單上的每一道：new 待做 → ready 做好 → served 已出餐；void＝作廢取消 ---------- */
+  const ENTRY_STATES = ['new', 'ready', 'served'];
+  const isOpenEntry = (e) => e.state !== 'served' && e.state !== 'void';
+
+  /** 整張單跟著每一道走：全部出完（或取消）就自動完成；有一道復原就重新打開 */
+  function syncTicket(t, ts) {
+    if (t.type !== 'order') return;
+    if (t.lines.some(isOpenEntry)) {
+      t.status = 'new';
+      t.doneAt = null;
+    } else if (t.status !== 'done') {
+      t.status = 'done';
+      t.doneAt = ts || Date.now();
+    }
+  }
+
+  function findEntry(s, ticketId, index) {
+    const t = s.tickets.find((x) => x.id === ticketId);
+    const e = t && t.type === 'order' ? t.lines[index] : null;
+    return e && e.state !== 'void' ? { t, e } : null;
+  }
+
+  /** 把出單上的一道改成 new／ready／served */
+  function setEntryState(s, ticketId, index, state, ts) {
+    ts = ts || Date.now();
+    const f = findEntry(s, ticketId, index);
+    if (!f || ENTRY_STATES.indexOf(state) < 0) return null;
+    const e = f.e;
+    if (state === 'new') {
+      e.readyAt = null;
+      e.servedAt = null;
+    } else if (state === 'ready') {
+      if (e.state === 'new' || !e.readyAt) e.readyAt = ts;
+      e.servedAt = null;
+    } else {
+      e.servedAt = ts;
+    }
+    e.state = state;
+    syncTicket(f.t, ts);
+    return e;
+  }
+
+  /** 復原一步：已出餐 → 做好（沒按過做好就回到待做）；做好 → 待做 */
+  function undoEntry(s, ticketId, index, ts) {
+    const f = findEntry(s, ticketId, index);
+    if (!f) return null;
+    if (f.e.state === 'served') return setEntryState(s, ticketId, index, f.e.readyAt ? 'ready' : 'new', ts);
+    if (f.e.state === 'ready') return setEntryState(s, ticketId, index, 'new', ts);
+    return null;
+  }
+
+  /** 整張單剩下的一次出完（例如吧台一次倒好幾杯）；作廢通知單則是「知道了」 */
+  function finishTicket(s, ticketId, ts) {
+    ts = ts || Date.now();
+    const t = s.tickets.find((x) => x.id === ticketId);
+    if (!t) return null;
+    if (t.type === 'order') {
+      t.lines.forEach((e) => {
+        if (!isOpenEntry(e)) return;
+        e.state = 'served';
+        e.servedAt = ts;
+      });
+      syncTicket(t, ts);
+    } else {
+      t.status = 'done';
+      t.doneAt = ts;
+    }
+    return t;
+  }
+
+  /** 作廢通知單誤按「知道了」時復原 */
+  function reopenTicket(s, ticketId) {
+    const t = s.tickets.find((x) => x.id === ticketId);
+    if (!t || t.type === 'order') return null;
+    t.status = 'new';
+    t.doneAt = null;
+    return t;
+  }
+
+  /** 出單上的每一道依點單行整理：Map(lineId → [{ station, kind, name, qty, state, readyAt, servedAt }]) */
+  function entryIndex(s) {
+    const map = new Map();
+    s.tickets.forEach((t) => {
+      if (t.type !== 'order') return;
+      t.lines.forEach((e) => {
+        if (!e.lineId || e.state === 'void') return;
+        const x = {
+          station: t.station, kind: e.kind || 'main', name: e.name, qty: e.qty, state: e.state || 'new',
+          readyAt: e.readyAt || 0, servedAt: e.servedAt || 0,
+        };
+        if (map.has(e.lineId)) map.get(e.lineId).push(x);
+        else map.set(e.lineId, [x]);
+      });
+    });
+    return map;
+  }
+
+  /** 出餐進度（依數量）：{ total, ready, served, lastServedAt } */
+  function progressOf(list) {
+    return list.reduce(
+      (p, e) => {
+        p.total += e.qty;
+        if (e.state === 'ready') p.ready += e.qty;
+        if (e.state === 'served') {
+          p.served += e.qty;
+          p.lastServedAt = Math.max(p.lastServedAt, e.servedAt || 0);
+        }
+        return p;
+      },
+      { total: 0, ready: 0, served: 0, lastServedAt: 0 }
+    );
+  }
+
+  /** 整桌的出餐進度（只算已送出、沒作廢的品項） */
+  function orderProgress(o, index) {
+    const list = [];
+    o.lines.forEach((l) => {
+      if (l.status === 'sent') (index.get(l.id) || []).forEach((x) => list.push(x));
+    });
+    return progressOf(list);
   }
 
   function relabelTickets(s, orderId, patch) {
@@ -306,8 +457,9 @@
   }
 
   POS.orders = {
-    STATIONS, getTable, getItem, getGroup, itemGroups, activeLines, pendingLines, sentLines, qtyOf, optionText,
+    STATIONS, ROLES, getTable, getItem, getGroup, itemGroups, activeLines, pendingLines, sentLines, qtyOf, optionText,
     optionFrom, makeOptions, ticketEntries, sendLines, openTable, addLine, updatePendingLine, changeQty, dropPending, sendPending, voidLine,
+    setEntryState, undoEntry, finishTicket, reopenTicket, entryIndex, progressOf, orderProgress,
     moveTable, mergeTable, calcTotals, rateLabel, discountLabel, buildClosedOrder,
   };
 })();

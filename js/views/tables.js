@@ -7,7 +7,7 @@
   const { esc, money } = U;
 
   function render(root) {
-    function card(s, t) {
+    function card(s, t, idx) {
       const o = s.openOrders[t.id];
       if (!o) {
         return (
@@ -21,10 +21,15 @@
       const over = limit > 0 && mins >= limit;
       const pending = O.qtyOf(O.pendingLines(o));
       const amount = O.calcTotals(o).subtotal;
+      const p = O.orderProgress(o, idx);
       return (
         '<button type="button" class="table-card is-busy' + (over ? ' is-over' : '') + '" data-action="go" data-id="' + esc(t.id) + '">' +
         '<span class="t-name">' + esc(t.name) + '</span>' +
         '<span class="t-sub">' + o.guests + ' 人 · <span class="' + (over ? 't-over' : '') + '">' + U.fmtDuration(mins) + (over ? '（超時）' : '') + '</span></span>' +
+        (p.total
+          ? '<span class="t-prog">' + (p.served >= p.total ? '✓ 餐都出齊了' : '已出 ' + p.served + '／' + p.total) + '</span>' +
+            (p.ready ? '<span class="t-ready">' + p.ready + ' 份做好待出</span>' : '')
+          : '') +
         '<span class="t-amt">' + money(amount) + '</span>' +
         (pending ? '<span class="t-badge">' + pending + ' 項未送</span>' : '') +
         '</button>'
@@ -37,6 +42,8 @@
       const areas = U.sortBy(s.areas, 'sort');
       const tables = U.sortBy(s.tables, 'sort');
       const busy = tables.filter((t) => s.openOrders[t.id]).length;
+      const idx = O.entryIndex(s);
+      const readyTotal = Object.keys(s.openOrders).reduce((n, id) => n + O.orderProgress(s.openOrders[id], idx).ready, 0);
       const today = U.businessDate(Date.now(), set.dayCutoffHour);
       const todayOrders = POS.history.cachedDay(today);
       const revenue = todayOrders.filter((o) => o.status === 'paid').reduce((n, o) => n + o.totals.total, 0);
@@ -58,6 +65,7 @@
         '<div class="page-head"><h1>桌位</h1><div class="head-stats">' +
         '<span>用餐中 <b>' + busy + '</b> 桌</span>' +
         '<span>空桌 <b>' + (tables.length - busy) + '</b> 桌</span>' +
+        (readyTotal ? '<a class="head-ready" href="#/tickets">做好待出 <b>' + readyTotal + '</b> 份</a>' : '') +
         '<span>今日營業額 <b>' + money(revenue) + '</b></span></div></div>' +
         (tables.length
           ? groups
@@ -65,7 +73,7 @@
               .map(
                 (g) =>
                   '<h2 class="area-title">' + esc(g.name) + '</h2>' +
-                  '<div class="table-grid">' + g.tables.map((t) => card(s, t)).join('') + '</div>'
+                  '<div class="table-grid">' + g.tables.map((t) => card(s, t, idx)).join('') + '</div>'
               )
               .join('')
           : '<p class="empty big">還沒有桌位，請到「設定」新增。</p>');

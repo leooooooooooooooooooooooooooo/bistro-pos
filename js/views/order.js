@@ -197,7 +197,34 @@
         : '<p class="empty">' + (q ? '找不到符合「' + esc(ui.search.trim()) + '」的品項' : '這個分類還沒有品項，可以到「菜單」新增。') + '</p>';
     }
 
-    function lineRow(l) {
+    /** 已送出品項的出餐進度，依出單區分開：廚房製作中／做好待出／已出（套餐、附餐飲料也算進去） */
+    function progressTags(l, idx) {
+      const list = idx.get(l.id);
+      if (!list || !list.length) return '';
+      const byStation = {};
+      list.forEach((e) => (byStation[e.station] = byStation[e.station] || []).push(e));
+      return Object.keys(byStation)
+        .sort((a, b) => O.STATIONS.indexOf(a) - O.STATIONS.indexOf(b))
+        .map((k) => {
+          const p = O.progressOf(byStation[k]);
+          let cls = 'ps-new';
+          let text = '製作中';
+          if (p.served >= p.total) {
+            cls = 'ps-served';
+            text = '已出 ' + U.fmtTime(p.lastServedAt);
+          } else if (p.ready && p.served + p.ready >= p.total) {
+            cls = 'ps-ready';
+            text = '做好待出';
+          } else if (p.served || p.ready) {
+            cls = p.ready ? 'ps-ready' : 'ps-part';
+            text = '已出 ' + p.served + '/' + p.total + (p.ready ? '・做好 ' + p.ready : '');
+          }
+          return '<span class="ps ' + cls + '">' + U.stationName(k) + ' ' + text + '</span>';
+        })
+        .join('');
+    }
+
+    function lineRow(l, idx) {
       const opt = O.optionText(l);
       const meta =
         (opt ? '<div class="l-opt">' + esc(opt) + '</div>' : '') +
@@ -210,12 +237,15 @@
         );
       }
       if (l.status === 'sent') {
+        const tags = l.station === 'none' ? '' : progressTags(l, idx);
         return (
           '<div class="line is-sent"><div class="l-main"><div class="l-name">' + esc(l.name) + ' × ' + l.qty + '</div>' + meta +
-          '<div class="l-state">✓ ' + U.fmtTime(l.sentAt) +
+          '<div class="l-state">' +
           (l.station === 'none'
-            ? ' 已記錄'
-            : ' 已送' + Array.from(new Set(O.ticketEntries(l).map((e) => U.stationName(e.station)))).join('、')) +
+            ? '✓ ' + U.fmtTime(l.sentAt) + ' 已記錄'
+            : tags
+              ? U.fmtTime(l.sentAt) + ' 送出 ' + tags
+              : '✓ ' + U.fmtTime(l.sentAt) + ' 已送' + Array.from(new Set(O.ticketEntries(l).map((e) => U.stationName(e.station)))).join('、')) +
           '</div></div>' +
           '<div class="l-side"><div class="l-amt">' + money(l.unitPrice * l.qty) + '</div>' +
           '<button type="button" class="link-btn danger" data-action="void" data-id="' + esc(l.id) + '">作廢</button></div></div>'
@@ -241,11 +271,12 @@
       const pendQty = O.qtyOf(O.pendingLines(o));
       const t = O.calcTotals(o);
       const mins = U.minutesSince(o.openedAt);
+      const idx = O.entryIndex(st());
       billEl.innerHTML =
         '<header class="bill-head"><div><div class="bill-table">' + esc(o.tableName) + '</div>' +
         '<div class="muted small">單號 #' + o.no + ' · ' + o.guests + ' 人 · ' + U.fmtTime(o.openedAt) + ' 開桌（' + U.fmtDuration(mins) + '）</div></div>' +
         '<button type="button" class="btn btn-ghost btn-sm" data-action="guests">改人數</button></header>' +
-        '<div class="lines">' + (o.lines.length ? o.lines.map(lineRow).join('') : '<p class="empty">點左邊的品項加入點單</p>') + '</div>' +
+        '<div class="lines">' + (o.lines.length ? o.lines.map((l) => lineRow(l, idx)).join('') : '<p class="empty">點左邊的品項加入點單</p>') + '</div>' +
         '<footer class="bill-foot">' +
         '<div class="sum-row"><span>小計</span><b>' + money(t.subtotal) + '</b></div>' +
         '<button type="button" class="btn btn-primary btn-xl" data-action="send"' + (pendQty ? '' : ' disabled') + '>' +
@@ -325,16 +356,21 @@
       const o = order();
       const line = o && o.lines.find((l) => l.id === lineId && l.status === 'sent');
       if (!line) return;
+      // 要通知的出單區（附餐飲料會在吧台）
+      const where = line.station === 'none'
+        ? '不出單'
+        : Array.from(new Set(O.ticketEntries(line).map((e) => U.stationName(e.station)))).join('、');
       const wrap = document.createElement('div');
       wrap.innerHTML =
-        '<p><b>' + esc(line.name) + ' × ' + line.qty + '</b>（' + U.fmtTime(line.sentAt) + ' 已送' + U.stationName(line.station) + '）</p>' +
+        '<p><b>' + esc(line.name) + ' × ' + line.qty + '</b>（' + U.fmtTime(line.sentAt) + (line.station === 'none' ? ' 已記錄' : ' 已送' + where) + '）</p>' +
         (line.qty > 1
           ? '<label class="field"><span>作廢數量</span><input class="input vq" type="number" min="1" max="' + line.qty + '" value="' + line.qty + '" inputmode="numeric"></label>'
           : '') +
         '<div class="chip-row" style="margin:12px 0 8px">' +
         ['客人取消', '點錯', '出餐太久', '招待'].map((r) => '<button type="button" class="chip chip-sm" data-reason="' + r + '">' + r + '</button>').join('') +
         '</div><label class="field"><span>原因</span><input class="input vr" type="text" maxlength="40" placeholder="例如：客人取消"></label>' +
-        '<p class="muted small">作廢後會通知' + U.stationName(line.station) + '，這筆不計入帳單，報表會留下作廢紀錄。</p>';
+        '<p class="muted small">' + (line.station === 'none' ? '' : '作廢後會通知' + where + '（還沒出餐的會從出單上扣掉），') +
+        '這筆不計入帳單，報表會留下作廢紀錄。</p>';
       wrap.addEventListener('click', (e) => {
         const c = e.target.closest('[data-reason]');
         if (c) wrap.querySelector('.vr').value = c.dataset.reason;
@@ -357,7 +393,7 @@
               const reason = wrap.querySelector('.vr').value.trim();
               mutate((s) => O.voidLine(s, tableId, lineId, vq, reason));
               POS.auth.log('作廢品項', o.tableName + '（#' + o.no + '）' + line.name + ' ×' + vq + ' ' + money(line.unitPrice * vq) + (reason ? '｜' + reason : ''), auth.by);
-              POS.ui.toast('已作廢，並通知' + U.stationName(line.station));
+              POS.ui.toast(line.station === 'none' ? '已作廢' : '已作廢，並通知' + where);
               return undefined;
             },
           },
