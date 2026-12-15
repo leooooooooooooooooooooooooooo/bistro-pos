@@ -142,7 +142,8 @@
     }
     if (!hello || hello.app !== 'bistro-cloud') throw new Error('這個網址不是掃碼點餐的雲端程式');
     if (!hello.db) throw new Error('雲端程式還沒綁定 D1 資料庫（綁定的變數名稱要叫 DB）');
-    const key = cfg && cfg.api === api ? cfg.key : newKey();
+    // 已經有金鑰就沿用（例如雲端換了網址、子網域，還是同一個雲端）；第一次連線才產生新的
+    const key = cfg ? cfg.key : newKey();
     try {
       await call('POST', '/api/claim', { key }, { api, noAuth: true });
     } catch (e) {
