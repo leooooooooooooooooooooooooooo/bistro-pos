@@ -121,13 +121,25 @@
       err.data = data;
       throw err;
     }
-    return data || {};
+    // 雲端剛更新程式的那幾秒，可能有舊程式回應（不是 JSON）：當作暫時連不上，等一下自動再試
+    if (!data || typeof data !== 'object') {
+      const err = new Error('雲端回應格式不對（可能正在更新），等一下會自動再試');
+      err.code = 'format';
+      throw err;
+    }
+    return data;
   }
 
   /** 連上雲端：確認網址對、第一次連線時產生這台 POS 的金鑰，接著上傳菜單、開始收單 */
   async function connect(input) {
     const api = normalizeApi(input);
-    const hello = await call('GET', '/api/hello', undefined, { api, noAuth: true });
+    let hello = null;
+    try {
+      hello = await call('GET', '/api/hello', undefined, { api, noAuth: true });
+    } catch (e) {
+      if (e.code === 'format' || e.status === 404) throw new Error('這個網址不是掃碼點餐的雲端程式（或程式還沒貼上、部署）');
+      throw e;
+    }
     if (!hello || hello.app !== 'bistro-cloud') throw new Error('這個網址不是掃碼點餐的雲端程式');
     if (!hello.db) throw new Error('雲端程式還沒綁定 D1 資料庫（綁定的變數名稱要叫 DB）');
     const key = cfg && cfg.api === api ? cfg.key : newKey();

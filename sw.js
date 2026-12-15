@@ -2,7 +2,7 @@
    注意：每次修改 POS 的檔案，都要把 VERSION 改成新版號（和 js/util.js 的 POS.VERSION 一樣），
    新增檔案時也要加進 FILES，裝置才會收到更新。
    餐點照片（photos/）另外放在 PHOTO_CACHE，不跟著版號清掉；照片檔不要直接覆蓋，要換就用新檔名。 */
-const VERSION = '0.11.0';
+const VERSION = '0.11.1';
 const CACHE = 'bistro-pos-' + VERSION;
 const PHOTO_CACHE = 'bistro-photos-v1'; // 和 js/photos.js 的 CACHE 一樣
 const PHOTO_PATH = new URL('./photos/', self.location).pathname;

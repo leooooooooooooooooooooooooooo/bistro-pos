@@ -118,7 +118,13 @@
       err.data = data;
       throw err;
     }
-    return data || {};
+    if (!data || typeof data !== 'object') {
+      // 雲端剛好在更新程式：請客人再試一次（送單有單號，重送不會變兩張）
+      const err = new Error('網路不穩，請再試一次');
+      err.code = 'network';
+      throw err;
+    }
+    return data;
   }
 
   /* ---------- 照片 ---------- */
