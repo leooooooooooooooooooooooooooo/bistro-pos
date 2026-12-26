@@ -48,6 +48,8 @@
       showPhotos: true, // 點單畫面的品項顯示照片
       qrOpen: true, // 開放客人掃碼點餐
       qrNotice: '', // 客人點餐頁最上面的提醒
+      einvEnabled: false, // 結帳時開電子發票（目前接綠界測試環境）
+      sellerBan: '', // 店家統一編號（印在發票證明聯上）
       demo: true,
     };
   }

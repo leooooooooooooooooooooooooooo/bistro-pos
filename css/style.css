@@ -618,6 +618,16 @@ select.input { padding-right: 8px; }
   .rc-sub { font-size: 10px; color: #333; }
   .rc-total td { font-size: 15px; font-weight: 800; padding-top: 4px; }
   .rc h2 { font-size: 13px; margin: 8px 0 2px; }
+  /* 電子發票證明聯：寬 5.7 公分（財政部格式） */
+  .rc.inv { width: 57mm; margin: 0 auto; text-align: center; }
+  .rc.inv p { margin: 1px 0; }
+  .inv-title { font-size: 18px; font-weight: 800; letter-spacing: 2px; }
+  .inv-period, .inv-no { font-size: 20px; font-weight: 800; }
+  .inv-test { border: 2px solid #000; font-weight: 800; padding: 2px; }
+  .inv-barcode { display: block; width: 50mm; height: 6mm; margin: 4px auto; }
+  .inv-qr { display: flex; justify-content: space-between; margin: 4px 0; }
+  .inv-qr svg { width: 26mm; height: 26mm; }
+  .rc.inv table { text-align: left; }
   /* 桌邊 QR 碼：A4 一頁 6 張，沿虛線剪下 */
   #print-area.print-a4 { width: auto; font-size: 14px; }
   .qp-sheet { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
@@ -632,3 +642,12 @@ select.input { padding-right: 8px; }
   .qp-cta { font-size: 15px; font-weight: 800; }
   .qp-sub { font-size: 11px; color: #333; }
 }
+
+/* 結帳：電子發票 */
+.inv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.inv-row .inv-label { font-weight: 700; }
+.inv-row .inv-who { flex-basis: 100%; font-size: 14px; color: var(--muted, #a89c8a); }
+.inv-state { margin: 8px 0; }
+.inv-state.ok { color: var(--ok, #6fbf73); }
+.inv-state.bad { color: var(--danger, #e2675a); }
+

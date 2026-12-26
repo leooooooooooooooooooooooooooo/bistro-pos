@@ -556,7 +556,7 @@
 
   POS.qrlink = {
     start, connect, disconnect, exportCfg, importCfg, normalizeApi, ensureCodes, renewCode, tableOf, tableUrl, demoUrl,
-    pushMenu, review, accept, reject, list, pendingCount, status, on,
+    pushMenu, review, accept, reject, list, pendingCount, status, on, call,
     get: (id) => orders.get(id) || null,
     get connected() {
       return !!cfg;

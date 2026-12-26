@@ -270,6 +270,9 @@
       pays +
       (info.change ? '<tr><td>找零</td><td class="num">' + U.num(info.change) + '</td></tr>' : '') +
       '</table><hr>' +
+      (o.einv && o.einv.status === 'issued'
+        ? '<p class="center rc-sub">電子發票 ' + esc(POS.einv.fmtNo(o.einv.no)) + (o.einv.mode === 'test' ? '（測試）' : '') + '<br>' + esc(POS.einv.buyerLabel(o.einv.buyer)) + '</p>'
+        : '') +
       '<p class="center rc-sub">此為消費明細，非統一發票</p>' +
       '<p class="center">謝謝光臨，歡迎再來</p></div>'
     );

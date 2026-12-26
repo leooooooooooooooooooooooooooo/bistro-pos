@@ -48,6 +48,7 @@
       method: st().settings.paymentMethods[0],
       entry: '',
       split: 0,
+      buyer: { type: 'print' }, // 電子發票：紙本、手機條碼、統編、捐贈
     };
     const totals = () =>
       O.calcTotals(order(), {
@@ -143,6 +144,7 @@
         '<div class="due' + dueCls + '"><div class="due-label">' + dueLabel + '</div>' +
         '<div class="due-amt">' + money(Math.max(remain, 0)) + '</div>' +
         (change > 0 ? '<div class="change">找零 <b>' + money(change) + '</b></div>' : '') + '</div>' +
+        invRow() +
         (remain === 0 ? '<button type="button" class="btn btn-ok btn-xl" data-action="finish">完成結帳</button>' : '') +
         (remain > 0 ? payInputs(set, remain, entryAmt) : '') +
         payList() +
@@ -153,6 +155,26 @@
         (splitNote ? '<div class="split-note small">' + splitNote + '</div>' : '') + '</div>' +
         '<button type="button" class="btn btn-ghost" data-action="print-bill">列印帳單（給客人確認）</button>' +
         '</section></div>';
+    }
+
+    /** 電子發票方式（設定裡開啟後才顯示） */
+    function invRow() {
+      if (!POS.einv.enabled()) return '';
+      const T = POS.einv.TYPES;
+      return (
+        '<div class="inv-row" role="group" aria-label="發票"><span class="inv-label">發票</span>' +
+        Object.keys(T)
+          .map((k) => '<button type="button" class="chip chip-sm' + (ui.buyer.type === k ? ' on' : '') + '" data-action="inv" data-t="' + k + '">' + T[k] + '</button>')
+          .join('') +
+        '<span class="inv-who">' + esc(POS.einv.buyerLabel(ui.buyer)) +
+        (POS.qrlink.connected ? '' : '　<b>（還沒連雲端：結帳後再到報表補開）</b>') + '</span></div>'
+      );
+    }
+
+    async function pickBuyer(type) {
+      const b = await POS.einv.chooseBuyer(type, ui.buyer);
+      if (b) ui.buyer = b;
+      draw();
     }
 
     /** 付款方式、金額、快速現金、數字鍵盤（還有尚未收的金額時才顯示） */
@@ -282,6 +304,12 @@
           ui.discountBy
         );
       }
+      // 電子發票：結帳完成後馬上開（失敗的話紀錄留著，到報表補開）
+      let inv = null;
+      if (POS.einv.enabled()) {
+        POS.ui.toast('發票開立中…');
+        inv = await POS.einv.issue(closed, ui.buyer);
+      }
       // 這張單有賣寄杯卡（大酒鬼卡、小酒鬼卡）：提醒順便開卡
       const presets = (POS.keeps && POS.keeps.CARD_PRESETS) || [];
       const cardLines = closed.lines.filter((l) => l.status !== 'void' && presets.some((p) => p.itemId === l.itemId));
@@ -297,6 +325,34 @@
         },
         { label: '回桌位', kind: 'primary' },
       ];
+      if (inv && inv.ok && POS.einv.needsPaper(closed.einv.buyer)) {
+        actions.unshift({
+          label: '印發票證明聯',
+          kind: '',
+          onClick: () => {
+            POS.einv.printProof(closed);
+            return false;
+          },
+        });
+      } else if (inv && !inv.ok) {
+        actions.unshift({
+          label: '重開發票',
+          kind: 'warn',
+          onClick: (m) => {
+            const box = m.body.querySelector('.inv-state');
+            if (box) box.textContent = '發票開立中…';
+            POS.einv.issue(closed).then((r) => {
+              if (box) {
+                box.className = 'inv-state ' + (r.ok ? 'ok' : 'bad');
+                box.textContent = r.message;
+              }
+              POS.ui.toast(r.message, r.ok ? 'ok' : 'error');
+              if (r.ok && POS.einv.needsPaper(closed.einv.buyer)) POS.einv.printProof(closed);
+            });
+            return false;
+          },
+        });
+      }
       if (cardCount) {
         actions.splice(1, 0, {
           label: '開寄杯卡',
@@ -314,6 +370,7 @@
           '<div class="done-box"><div class="done-amt">' + money(closed.totals.total) + '</div>' +
           (closed.change ? '<div class="done-change">找零 <b>' + money(closed.change) + '</b></div>' : '') +
           '<p class="muted">單號 #' + closed.no + ' · ' + esc(closed.tableName) + ' 已清桌</p>' +
+          (inv ? '<p class="inv-state ' + (inv.ok ? 'ok' : 'bad') + '">' + esc(inv.message) + '<br><small class="muted">' + esc(POS.einv.buyerLabel(closed.einv.buyer)) + '</small></p>' : '') +
           (cardCount ? '<p class="note-box">這張單有 ' + cardCount + ' 張寄杯卡，按「開寄杯卡」登記客人（每張卡按一次）。</p>' : '') +
           '</div>',
         actions,
@@ -367,6 +424,7 @@
           break;
         }
         case 'finish': finish(); break;
+        case 'inv': pickBuyer(b.dataset.t); break;
         case 'print-bill': POS.print.bill(order(), totals(), ui.discount); break;
         default: break;
       }

@@ -81,7 +81,10 @@
 
   function statusTag(o) {
     const cls = o.status === 'paid' ? 'tag-ok' : 'tag-void';
-    return '<span class="tag ' + cls + '">' + (STATUS[o.status] || o.status) + '</span>';
+    const inv = o.einv && o.status === 'paid' && (o.einv.status === 'failed' || o.einv.status === 'pending')
+      ? ' <span class="tag tag-void">發票未開</span>'
+      : '';
+    return '<span class="tag ' + cls + '">' + (STATUS[o.status] || o.status) + '</span>' + inv;
   }
 
   function render(root) {
@@ -361,8 +364,19 @@
         '</div>' +
         (o.status === 'void'
           ? '<p class="note-box">此單已在 ' + U.fmtDateTime(o.voidAt) + ' 作廢' + (o.voidReason ? '，原因：' + esc(o.voidReason) : '') + '</p>'
-          : '');
+          : '') +
+        (o.einv ? '<p class="inv-state ' + (o.einv.status === 'failed' ? 'bad' : '') + '">' + esc(POS.einv.statusText(o)) + '</p>' : '');
       const actions = [{ label: '關閉', kind: 'ghost' }];
+      const inv = o.einv;
+      if (inv && inv.status === 'issued' && o.status === 'paid' && POS.einv.needsPaper(inv.buyer)) {
+        actions.unshift({ label: '補印證明聯', kind: '', onClick: () => { POS.einv.printProof(o, true); return false; } });
+      }
+      if (inv && inv.status === 'issued' && o.status === 'void') {
+        actions.unshift({ label: '作廢發票', kind: 'danger', onClick: () => { voidInvoiceOnly(o); } });
+      }
+      if (o.status === 'paid' && (POS.einv.enabled() || inv) && (!inv || inv.status === 'failed' || inv.status === 'pending')) {
+        actions.unshift({ label: inv ? '補開發票' : '開發票', kind: 'warn', onClick: () => { issueLater(o); } });
+      }
       if (o.status === 'paid') {
         actions.unshift({
           label: '列印收據',
@@ -375,6 +389,39 @@
         actions.unshift({ label: '作廢此單', kind: 'danger', onClick: () => { voidOrder(o); } });
       }
       POS.ui.modal({ title: '訂單明細', body: html, size: 'md', actions });
+    }
+
+    /** 報表補開發票（結帳時沒連雲端、或開失敗） */
+    async function issueLater(o) {
+      const T = POS.einv.TYPES;
+      const cur = (o.einv && o.einv.buyer) || { type: 'print' };
+      const type = await POS.ui.choose({
+        title: '補開發票：單號 #' + o.no + ' ' + money(o.totals.total),
+        message: '目前：' + POS.einv.buyerLabel(cur),
+        options: [{ label: '取消', value: null, kind: 'ghost' }].concat(
+          Object.keys(T).map((k) => ({ label: T[k], value: k, kind: k === cur.type ? 'primary' : '' }))
+        ),
+      });
+      if (!type) return;
+      const buyer = type === cur.type && type !== 'print' ? cur : await POS.einv.chooseBuyer(type, cur);
+      if (!buyer) return;
+      POS.ui.toast('發票開立中…');
+      const fresh = (await POS.history.getDay(ui.date)).find((x) => x.id === o.id) || o;
+      const r = await POS.einv.issue(fresh, buyer);
+      POS.ui.toast(r.message, r.ok ? 'ok' : 'error');
+      if (r.ok && POS.einv.needsPaper(fresh.einv.buyer) && (await POS.ui.confirm(r.message + '，要印證明聯嗎？', { okLabel: '列印' }))) {
+        POS.einv.printProof(fresh);
+      }
+      draw();
+    }
+
+    async function voidInvoiceOnly(o) {
+      const auth = await POS.auth.requireManager('作廢發票');
+      if (!auth.ok) return;
+      const fresh = (await POS.history.getDay(ui.date)).find((x) => x.id === o.id) || o;
+      const r = await POS.einv.voidInvoice(fresh, fresh.voidReason || '作廢');
+      POS.ui.toast(r.message, r.ok ? 'ok' : 'error');
+      draw();
     }
 
     async function voidOrder(o) {
@@ -397,6 +444,11 @@
       }
       POS.auth.log('作廢已結帳的單', o.tableName + '（#' + o.no + '）' + money(o.totals.total) + '｜' + reason, auth.by);
       POS.ui.toast('已作廢單號 #' + o.no, 'ok');
+      if (o.einv && o.einv.status === 'issued') {
+        const fresh = (await POS.history.getDay(ui.date)).find((x) => x.id === o.id);
+        const r = fresh ? await POS.einv.voidInvoice(fresh, reason) : { ok: false, message: '找不到這張單' };
+        POS.ui.toast(r.ok ? r.message : r.message + '（之後可以在訂單明細按「作廢發票」）', r.ok ? 'ok' : 'error');
+      }
       draw();
     }
 

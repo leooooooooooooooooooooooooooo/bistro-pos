@@ -69,6 +69,7 @@
         '<div style="margin-top:12px"><button type="button" class="btn btn-sm" data-action="tb-add">＋ 新增桌位</button>' +
         ' <span class="muted small">桌名、區域、座位數改完會自動儲存</span></div></section>' +
         staffSection(s) +
+        einvSection(set) +
         installSection() +
         // 資料與備份
         '<section class="panel pad"><h2>資料與備份</h2>' +
@@ -84,6 +85,50 @@
         '<button type="button" class="btn btn-danger" data-action="demo">恢復初始資料</button></div>' +
         '</div></section></div>';
       fillUsage();
+    }
+
+    /* ---------- 電子發票（準備中：綠界測試環境） ---------- */
+    function einvSection(set) {
+      const linked = POS.qrlink.connected;
+      return (
+        '<section class="panel pad"><h2>電子發票（測試中）</h2>' +
+        '<p class="muted small">目前接的是綠界的<b>測試環境</b>：開出來的是測試發票，不會上傳財政部、不用錢，' +
+        '用來在正式切換前把流程試順。微碧照常開正式發票。發票要經過雲端（和掃碼點餐同一個），' +
+        (linked ? '這台已經連上雲端。' : '<b>這台還沒連上雲端</b>（掃碼 → 設定）。') + '</p>' +
+        '<form class="form-grid" data-form="einv" novalidate>' +
+        '<label class="check full"><input type="checkbox" name="einvEnabled"' + (set.einvEnabled ? ' checked' : '') + '> 結帳時開電子發票（可選紙本、手機條碼、統編、捐贈）</label>' +
+        '<label class="field"><span>店家統一編號（印在證明聯上）</span><input class="input" name="sellerBan" maxlength="8" inputmode="numeric" value="' + esc(set.sellerBan || '') + '" placeholder="8 碼數字"></label>' +
+        '<div class="full btn-wrap"><button type="submit" class="btn btn-primary">儲存</button>' +
+        (linked ? '<button type="button" class="btn btn-ghost" data-action="einv-status">檢查雲端發票設定</button>' : '') +
+        '</div></form></section>'
+      );
+    }
+
+    function saveEinv(form) {
+      const ban = form.elements.sellerBan.value.trim();
+      if (ban && !POS.einv.validBan(ban)) return toast('店家統一編號不對，請再核對一次', 'error');
+      const on = form.elements.einvEnabled.checked;
+      POS.store.commit((s) => Object.assign(s.settings, { einvEnabled: on, sellerBan: ban }));
+      POS.auth.log('發票設定', (on ? '開啟' : '關閉') + '結帳開發票' + (ban ? '｜統編 ' + ban : ''));
+      toast('發票設定已儲存', 'ok');
+      draw();
+      return undefined;
+    }
+
+    async function einvStatus() {
+      try {
+        const r = await POS.qrlink.call('GET', '/api/einv');
+        POS.ui.modal({
+          title: '雲端發票設定',
+          body: r.mode === 'test'
+            ? '<p>雲端現在用<b>綠界測試環境</b>（測試商店代號 ' + esc(r.merchantId) + '）。開出來的是測試發票，不能兌獎。</p>' +
+              '<p class="muted small">正式使用時，要在 Cloudflare 的 Worker 設定裡加上綠界正式帳號的金鑰（見 bistro-cloud/README.md），這台 POS 不用改。</p>'
+            : '<p>雲端已設定<b>綠界正式帳號</b>（商店代號 ' + esc(r.merchantId) + '），開出來的是正式發票。</p>',
+          actions: [{ label: '知道了', kind: 'primary' }],
+        });
+      } catch (err) {
+        toast('查不到：' + err.message + (err.status === 404 ? '（雲端程式要更新成新版）' : ''), 'error');
+      }
     }
 
     /* ---------- 員工與權限 ---------- */
@@ -561,7 +606,8 @@
 
     root.addEventListener('submit', (e) => {
       e.preventDefault();
-      saveSettings(e.target);
+      if (e.target.dataset.form === 'einv') saveEinv(e.target);
+      else saveSettings(e.target);
     });
     root.addEventListener('change', (e) => {
       const el = e.target;
@@ -587,6 +633,7 @@
         case 'staff-add': addStaff(); break;
         case 'staff-pin': changePin(id); break;
         case 'staff-del': deleteStaff(id); break;
+        case 'einv-status': einvStatus(); break;
         default: break;
       }
     });
